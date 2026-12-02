@@ -279,15 +279,15 @@ export function applyProviderRequest(
   const observed = prefix.input.at(-1);
   const observedEffort = responses ? piEffortUpdate(observed) : undefined;
   const kept = prefix.input.length - Number(observedEffort !== undefined);
-  // Pi emits a historical update before assistant output. Codex Responses can then omit the trailing update.
-  const movedEffort = responses && tail.length === 0 ? piEffortUpdate(suffix[0]) : undefined;
-  const { compat } = target.model;
-  const expectedUpdate = observedEffort !== undefined || (compat && "supportsMidConvoEffort" in compat && compat.supportsMidConvoEffort);
-  const safeTail = movedEffort !== undefined && expectedUpdate ? observedEffort === movedEffort
-    : tail.length === 0 ? observed?.type !== "configuration_update"
-    : responses && tail.length === 1 && piEffortUpdate(tail[0]) !== undefined && observedEffort !== undefined;
+  // Pi can move a trailing effort update into the history just before the newly recorded assistant output.
+  const freshEffort = responses ? piEffortUpdate(tail[0] ?? suffix[0]) : undefined;
+  const safeTail = observed?.type === "configuration_update"
+    ? observedEffort !== undefined && (tail.length === 0
+      ? freshEffort === observedEffort
+      : tail.length === 1 && freshEffort !== undefined)
+    : tail.length === 0 && freshEffort === undefined;
   // A hook can append another update at the end. Removing it alone can leave the original behind.
-  if (!compatible || !hasOrigins || !safeTail || ((observedEffort !== undefined || movedEffort !== undefined) &&
+  if (!compatible || !hasOrigins || !safeTail || (observedEffort !== undefined &&
       configurationUpdates(prefix.input, kept) > configurationUpdates(input, start))) {
     const unmarked = [...input.slice(0, start), ...suffix, ...tail];
     return { payload: { ...payload, input: unmarked }, contextual: unmarked.map(isContextual), requestTailLength: tail.length };
