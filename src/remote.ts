@@ -101,7 +101,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
   let identity: ProviderIdentity | undefined;
   const baseFetch = globalThis.fetch;
   // The stored body stays Pi's serialization: the rewrite marks its own result, but a copy would be rewritten again.
-  const wire = (body: CompactionPayload) => request.reasoningEffortUpdates ? applyCodexEffortUpdates(body) : body;
+  const wire = (body: CompactionPayload) => request.reasoningEffortUpdates ? applyCodexEffortUpdates(body, model.api) : body;
   for (let retry = 0; ; retry++) {
     request.signal.throwIfAborted();
     const attempt = new CompactionAttempt(model.api);

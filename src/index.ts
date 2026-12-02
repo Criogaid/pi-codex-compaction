@@ -626,7 +626,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       replay = payload === undefined ? "skipped" : "applied";
       if (!await effort) return payload;
       // Replay first: the rewrite recognizes a compacted window by the replayed compaction item.
-      const rewritten = applyCodexEffortUpdates(payload ?? event.payload);
+      const rewritten = applyCodexEffortUpdates(payload ?? event.payload, ctx.model?.api);
       return rewritten === event.payload ? undefined : rewritten;
     } finally {
       // Pi continues the ordinary request after a hook throws, so publish this turn even on replay failure.

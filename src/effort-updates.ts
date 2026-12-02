@@ -1,11 +1,11 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
-import { isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
+import type { Api } from "@earendil-works/pi-ai";
+import { CODEX_API, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
 
 /**
- * Marks rewritten payloads. A compacted window's dropped first update survives only as the request
- * baseline, and Pi's own payloads always carry a fixed request effort, so content alone cannot tell a
- * rewritten payload from Pi's. Symbol.for keeps reloaded copies of this module, and the standalone
- * @criogaid/pi-codex-reasoning-effort extension, in agreement.
+ * Marks rewritten payloads. A compacted window's dropped update survives only as the request
+ * baseline, which can have the same shape as an unmodified Responses payload. The shared symbol
+ * also covers reloads and the standalone @criogaid/pi-codex-reasoning-effort extension.
  */
 const REWRITTEN = Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten");
 
@@ -42,7 +42,9 @@ function startsCompactedWindow(item: JsonObject): boolean {
  * Everything before that run stays stable for prompt caching.
  * Rewriting a returned payload again returns it unchanged; a copy loses the mark.
  */
-export function applyCodexEffortUpdates(payload: unknown): unknown {
+export function applyCodexEffortUpdates(payload: unknown, api?: Api): unknown {
+  // Pi's Codex adapter already pins the initial effort and emits only subsequent changes.
+  if (api === CODEX_API) return payload;
   if (!isObject(payload) || !Array.isArray(payload.input) || REWRITTEN in payload) return payload;
   const input: unknown[] = payload.input;
   if (!input.some((item) => isObject(item) && updateEffort(item) !== undefined)) return payload;
