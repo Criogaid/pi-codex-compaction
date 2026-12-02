@@ -49,7 +49,7 @@ V2 先克隆并裁剪历史，再准备模型可见输入与工具，发送时�
 
 Codex 用同一套客户端构造普通及 V2 请求。V2 根据原历史中有无工具声明选择基础指令，再根据投影后的 `additional_tools` 判断是否只保留 WebSearch 的声明。客户端把非空基础指令放入 developer 前缀，Lite 将非空工具声明放入 `input`，其他路由使用顶层 `tools`。缓存 key 可以由会话派生、由宿主指定或省略，请求可携带缓存 TTL。[V2 请求准备][attempt]、[Responses 序列化][client-request]、[缓存 key 策略][cache-key]。
 
-插件按会话、模型、后端、源历史前缀、有效提示词、思考等级、工具及设置匹配快照。匹配时复用观察到的实际前缀，包括中途工具加载、隐藏工具投影、工具搜索与配对记录，以及 provider 钩子改写的历史。随后拼上 Pi 当次序列化的新增历史和请求级尾部，移除内部边界，检查点只展开一次。临时提示词恢复到其未改变的源提示词时也可匹配。没有快照时由 Pi 序列化，依赖服务端会话引用的快照只复用独立字段。[request-snapshot.ts](../../src/request-snapshot.ts)。
+插件按会话、模型、后端、源历史前缀、有效提示词、思考等级、工具及设置匹配快照。匹配时复用观察到的实际前缀，包括中途工具加载、隐藏工具投影、工具搜索与配对记录，以及 provider 钩子改写的历史。旧请求从观察到的 input 识别末尾的请求级更新，新请求用对话结束边界识别尾部。两者形状匹配时，去掉旧尾部，再拼上 Pi 当次序列化的新增历史和请求级尾部。形状变化时采用 Pi 当次的完整序列化，例如旧尾部的思考等级更新已随回复进入历史。发送前移除内部边界，检查点只展开一次。临时提示词恢复到其未改变的源提示词时也可匹配。没有快照时由 Pi 序列化，依赖服务端会话引用的快照只复用独立字段。[request-snapshot.ts](../../src/request-snapshot.ts)。
 
 独立字段包括已观察到的 `prompt_cache_key`、`prompt_cache_options` 的模式与 TTL、`parallel_tool_calls` 和完整 `text`。Codex V2 的 `output_schema` 为 `None`，Pi 复用的 `text` 可以含 `format`。Pi 的工具选择仍由适配器决定。凭证、响应 ID、预热操作、旧输出上限和传输标志由当前请求单独决定。[Codex V2 Prompt][attempt]、[Codex 请求字段][client-request]。
 

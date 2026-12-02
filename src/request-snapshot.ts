@@ -2,7 +2,7 @@
 // and build compaction's provider context using Pi's transcript model.
 import { randomUUID } from "node:crypto";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, getSystemMessageText, type Context, type Message, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getSystemMessageText, type Api, type Context, type Message, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
 import { convertToLlm, type BuildSystemPromptOptions, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
 import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.js";
@@ -238,6 +238,11 @@ function boundaryIndex(input: readonly JsonObject[], text: string): number {
   return matches[0];
 }
 
+// Pi emits historical configuration updates before assistant output. A terminal update belongs to the request.
+function nativeRequestTailLength(api: Api, input: readonly JsonObject[]): number {
+  return RESPONSES_APIS.includes(api) && input.at(-1)?.type === "configuration_update" ? 1 : 0;
+}
+
 /** Replace the serialized prefix up to the private boundaries; never let a boundary reach the provider. */
 export function applyProviderRequest(
   payload: CompactionPayload, target: CapableModel, snapshot: ProviderRequestSnapshot | undefined,
@@ -248,27 +253,23 @@ export function applyProviderRequest(
     sameModel(snapshot.identity, target.model) && payload.model === target.model.id;
   const prefix = snapshot?.prefix;
   if (!prefix) {
-    // Pi's native Responses serializers emit historical configuration updates only before non-empty
-    // assistant output and append the current request's update once after the transcript.
-    const requestTailLength = RESPONSES_APIS.includes(target.model.api) && input.at(-1)?.type === "configuration_update" ? 1 : 0;
     return {
       payload: compatible ? { ...payload, ...structuredClone(snapshot.fields) } : payload,
       contextual: input.map((item) => contextItems.has(item)),
-      requestTailLength,
+      requestTailLength: nativeRequestTailLength(target.model.api, input),
     };
   }
   const start = boundaryIndex(input, prefix.boundary);
   const end = boundaryIndex(input, transcriptEndBoundary(prefix.boundary));
   if (end < start) throw new CodexCompactionProtocolError("Prepared request reordered the snapshot boundaries");
   const suffix = input.slice(start + 1, end);
-  // Pi appends request-level items, such as its effort update, after the transcript. The observed
-  // input ends with its own request's items, which belong to that request rather than the prefix.
   const tail = input.slice(end + 1);
-  const kept = prefix.input.length - tail.length;
-  const tailMatches = kept >= 0 && tail.every((item, index) =>
+  const observedTailLength = nativeRequestTailLength(snapshot.identity.api, prefix.input);
+  const kept = prefix.input.length - observedTailLength;
+  const tailMatches = tail.length === observedTailLength && tail.every((item, index) =>
     item.type === prefix.input[kept + index].type && item.role === prefix.input[kept + index].role);
   if (!compatible || !tailMatches) {
-    // An unrecognized request tail could make the joined input invalid; send Pi's own serialization.
+    // The serializer can move an observed request update into the transcript when the assistant reply arrives.
     const unmarked = [...input.slice(0, start), ...suffix, ...tail];
     return { payload: { ...payload, input: unmarked }, contextual: unmarked.map((item) => contextItems.has(item)), requestTailLength: tail.length };
   }
