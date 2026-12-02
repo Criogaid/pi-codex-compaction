@@ -2,7 +2,7 @@
 // and build compaction's provider context using Pi's transcript model.
 import { randomUUID } from "node:crypto";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, getSystemMessageText, type Api, type Context, type Message, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getSystemMessageText, type Context, type Message, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
 import { convertToLlm, type BuildSystemPromptOptions, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
 import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.js";
@@ -238,9 +238,16 @@ function boundaryIndex(input: readonly JsonObject[], text: string): number {
   return matches[0];
 }
 
-// Pi emits historical configuration updates before assistant output. A terminal update belongs to the request.
-function nativeRequestTailLength(api: Api, input: readonly JsonObject[]): number {
-  return RESPONSES_APIS.includes(api) && input.at(-1)?.type === "configuration_update" ? 1 : 0;
+function piEffortUpdate(item: JsonObject | undefined): string | undefined {
+  return item?.type === "configuration_update" && Object.keys(item).length === 2 &&
+    isObject(item.reasoning) && Object.keys(item.reasoning).length === 1 &&
+    typeof item.reasoning.effort === "string" ? item.reasoning.effort : undefined;
+}
+
+function configurationUpdates(input: readonly JsonObject[], end: number): number {
+  let count = 0;
+  for (let i = 0; i < end; i++) if (input[i].type === "configuration_update") count++;
+  return count;
 }
 
 /** Replace the serialized prefix up to the private boundaries; never let a boundary reach the provider. */
@@ -249,6 +256,7 @@ export function applyProviderRequest(
   contextItems: ReadonlySet<JsonObject>,
 ): { readonly payload: CompactionPayload; readonly contextual: readonly boolean[]; readonly requestTailLength: number } {
   const { input } = payload;
+  const responses = RESPONSES_APIS.includes(target.model.api);
   const compatible = snapshot !== undefined && sameBackend(snapshot.identity, target.identity) &&
     sameModel(snapshot.identity, target.model) && payload.model === target.model.id;
   const prefix = snapshot?.prefix;
@@ -256,7 +264,7 @@ export function applyProviderRequest(
     return {
       payload: compatible ? { ...payload, ...structuredClone(snapshot.fields) } : payload,
       contextual: input.map((item) => contextItems.has(item)),
-      requestTailLength: nativeRequestTailLength(target.model.api, input),
+      requestTailLength: Number(responses && input.at(-1)?.type === "configuration_update"),
     };
   }
   const start = boundaryIndex(input, prefix.boundary);
@@ -264,12 +272,19 @@ export function applyProviderRequest(
   if (end < start) throw new CodexCompactionProtocolError("Prepared request reordered the snapshot boundaries");
   const suffix = input.slice(start + 1, end);
   const tail = input.slice(end + 1);
-  const observedTailLength = nativeRequestTailLength(snapshot.identity.api, prefix.input);
-  const kept = prefix.input.length - observedTailLength;
-  const tailMatches = tail.length === observedTailLength && tail.every((item, index) =>
-    item.type === prefix.input[kept + index].type && item.role === prefix.input[kept + index].role);
-  if (!compatible || !tailMatches) {
-    // The serializer can move an observed request update into the transcript when the assistant reply arrives.
+  const observed = prefix.input.at(-1);
+  const observedEffort = responses ? piEffortUpdate(observed) : undefined;
+  const kept = prefix.input.length - Number(observedEffort !== undefined);
+  // Pi emits a historical update before assistant output. Codex Responses can then omit the trailing update.
+  const movedEffort = responses && tail.length === 0 ? piEffortUpdate(suffix[0]) : undefined;
+  const { compat } = target.model;
+  const expectedUpdate = observedEffort !== undefined || (compat && "supportsMidConvoEffort" in compat && compat.supportsMidConvoEffort);
+  const safeTail = movedEffort !== undefined && expectedUpdate ? observedEffort === movedEffort
+    : tail.length === 0 ? observed?.type !== "configuration_update"
+    : responses && tail.length === 1 && piEffortUpdate(tail[0]) !== undefined && observedEffort !== undefined;
+  // A hook can append another update at the end. Removing it alone can leave the original behind.
+  if (!compatible || !safeTail || ((observedEffort !== undefined || movedEffort !== undefined) &&
+      configurationUpdates(prefix.input, kept) > configurationUpdates(input, start))) {
     const unmarked = [...input.slice(0, start), ...suffix, ...tail];
     return { payload: { ...payload, input: unmarked }, contextual: unmarked.map((item) => contextItems.has(item)), requestTailLength: tail.length };
   }
