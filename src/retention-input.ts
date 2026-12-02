@@ -104,11 +104,16 @@ export function userItemOrigins(messages: readonly AgentMessage[]): UserItemOrig
     .map(() => origin(message)));
 }
 
-/** Match provider user items to Pi origins; a changed user sequence falls back to text classification. */
-export function contextUserItems(input: readonly JsonObject[], origins: readonly UserItemOrigin[] | undefined): ReadonlySet<JsonObject> {
+// Keep an unaligned sequence distinct from a verified sequence with no contextual items.
+export const UNMATCHED_USER_ITEMS: ReadonlySet<JsonObject> = new Set();
+
+/** Match provider user items to Pi origins only while their counts agree. */
+export function contextUserItems(
+  input: readonly JsonObject[], origins: readonly UserItemOrigin[] | undefined,
+): ReadonlySet<JsonObject> {
   if (!origins) return new Set();
   const users = input.filter(isUserItem);
-  if (users.length !== origins.length) return new Set();
+  if (users.length !== origins.length) return UNMATCHED_USER_ITEMS;
   return new Set(users.filter((_, index) => origins[index] === "context"));
 }
 

@@ -6,8 +6,9 @@ import { getCurrentSystemMessage, getSystemMessageText, type Context, type Messa
 import { convertToLlm, type BuildSystemPromptOptions, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
 import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.js";
+import { isUserItem } from "./history-groups.js";
 import { BLOCKED_IMAGE_TEXT, CodexCompactionProtocolError, type CompactionPayload, isObject, isObjectArray, type JsonObject } from "./protocol.js";
-import { contextUserItems, userItemOrigins } from "./retention-input.js";
+import { contextUserItems, UNMATCHED_USER_ITEMS, userItemOrigins } from "./retention-input.js";
 
 /**
  * These Pi 1.5.0 settings affect presentation, so their changes preserve the wire snapshot.
@@ -168,7 +169,7 @@ export interface ProviderRequestSnapshot extends ProjectedSourceSnapshot {
   /** The same inputs after the observed run settled and Pi fell back to its base prompt options. */
   readonly settledInputsKey?: string;
   readonly fields: ProviderRequestFields;
-  /** Absent when the observed input is missing checkpoint replay or depends on server-side conversation state. */
+  /** Absent when the observed input lacks a safe replay, local history, or user-item origins. */
   readonly prefix?: {
     readonly boundary: string;
     readonly contextLength: number;
@@ -218,10 +219,10 @@ function captureProviderRequest(
     systemPrompt: inputs.systemPrompt, inputsKey: requestInputsKey(target, inputs),
     fields: structuredClone({ instructions, tools, reasoning, parallel_tool_calls, text, prompt_cache_key,
       prompt_cache_retention, prompt_cache_options: cachePolicy, service_tier }),
-    prefix: contextual && {
+    prefix: contextual && contextual !== UNMATCHED_USER_ITEMS ? {
       boundary: `PI_CODEX_REQUEST_BOUNDARY_${randomUUID()}`, contextLength: context.messages.length,
       input: structuredClone(payload.input), contextual: payload.input.map((item) => contextual.has(item)),
-    },
+    } : undefined,
   };
 }
 
@@ -256,6 +257,9 @@ export function applyProviderRequest(
   contextItems: ReadonlySet<JsonObject>,
 ): { readonly payload: CompactionPayload; readonly contextual: readonly boolean[]; readonly requestTailLength: number } {
   const { input } = payload;
+  // Without user-item provenance, exclude those items from plaintext retention.
+  const hasOrigins = contextItems !== UNMATCHED_USER_ITEMS;
+  const isContextual = hasOrigins ? (item: JsonObject) => contextItems.has(item) : isUserItem;
   const responses = RESPONSES_APIS.includes(target.model.api);
   const compatible = snapshot !== undefined && sameBackend(snapshot.identity, target.identity) &&
     sameModel(snapshot.identity, target.model) && payload.model === target.model.id;
@@ -263,7 +267,7 @@ export function applyProviderRequest(
   if (!prefix) {
     return {
       payload: compatible ? { ...payload, ...structuredClone(snapshot.fields) } : payload,
-      contextual: input.map((item) => contextItems.has(item)),
+      contextual: input.map(isContextual),
       requestTailLength: Number(responses && input.at(-1)?.type === "configuration_update"),
     };
   }
@@ -283,15 +287,15 @@ export function applyProviderRequest(
     : tail.length === 0 ? observed?.type !== "configuration_update"
     : responses && tail.length === 1 && piEffortUpdate(tail[0]) !== undefined && observedEffort !== undefined;
   // A hook can append another update at the end. Removing it alone can leave the original behind.
-  if (!compatible || !safeTail || ((observedEffort !== undefined || movedEffort !== undefined) &&
+  if (!compatible || !hasOrigins || !safeTail || ((observedEffort !== undefined || movedEffort !== undefined) &&
       configurationUpdates(prefix.input, kept) > configurationUpdates(input, start))) {
     const unmarked = [...input.slice(0, start), ...suffix, ...tail];
-    return { payload: { ...payload, input: unmarked }, contextual: unmarked.map((item) => contextItems.has(item)), requestTailLength: tail.length };
+    return { payload: { ...payload, input: unmarked }, contextual: unmarked.map(isContextual), requestTailLength: tail.length };
   }
   const fresh = [...suffix, ...tail];
   return {
     payload: { ...payload, ...structuredClone(snapshot.fields), input: [...structuredClone(prefix.input.slice(0, kept)), ...fresh] },
-    contextual: [...prefix.contextual.slice(0, kept), ...fresh.map((item) => contextItems.has(item))],
+    contextual: [...prefix.contextual.slice(0, kept), ...fresh.map(isContextual)],
     requestTailLength: tail.length,
   };
 }
