@@ -119,6 +119,7 @@ function networkFailure(error: unknown): boolean {
   const visited = new Set<unknown>();
   for (let current = error; isObject(current) && !visited.has(current); current = current.cause) {
     visited.add(current);
+    if (current instanceof DOMException && current.name === "TimeoutError") return true;
     if (typeof current.code === "string" && TRANSIENT_NETWORK.has(current.code)) return true;
   }
   return false;
