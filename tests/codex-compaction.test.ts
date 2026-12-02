@@ -1087,7 +1087,7 @@ test("keeps visible custom and skill user text while excluding bash, hidden cust
   ]);
 });
 
-test("falls back to text classification when a provider inserts an extra user item", async () => {
+test("retains no plaintext when the compaction adapter inserts an extra user item", async () => {
   const result = await providerCompaction([
     { role: "user", content: "request", timestamp: 1 },
     { role: "custom", customType: "fixture", content: "hidden without marker", display: false, timestamp: 2 },
@@ -1095,11 +1095,8 @@ test("falls back to text classification when a provider inserts an extra user it
     assert.ok(Array.isArray(payload.input));
     return { ...payload, input: [...payload.input, { role: "user", content: [{ type: "input_text", text: "<environment_context>injected</environment_context>" }] }] };
   } });
-  assert.deepEqual(result.details.replacementHistory, [
-    { role: "user", content: [{ type: "input_text", text: "request" }] },
-    { role: "user", content: [{ type: "input_text", text: "hidden without marker" }] },
-    { type: "compaction", encrypted_content: "opaque" },
-  ]);
+  assert.match(JSON.stringify(result.payload), /hidden without marker/);
+  assert.deepEqual(result.details.replacementHistory, [{ type: "compaction", encrypted_content: "opaque" }]);
 });
 
 test("excludes string-form provider user content from the V2 checkpoint", async () => {
@@ -1113,7 +1110,7 @@ test("excludes string-form provider user content from the V2 checkpoint", async 
   });
   assert.ok(Array.isArray(result.payload.input));
   assert.deepEqual(result.payload.input.filter((item: unknown) => isObject(item) && item.role === "user"), [ordinary, stringForm]);
-  assert.deepEqual(result.details.replacementHistory, [ordinary, { type: "compaction", encrypted_content: "opaque" }]);
+  assert.deepEqual(result.details.replacementHistory, [{ type: "compaction", encrypted_content: "opaque" }]);
 });
 
 test("warns about failed projection once per session and checkpoint and resets on session start", async () => {

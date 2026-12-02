@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { beforeEach, test } from "node:test";
-import type { ExtensionFactory, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, ModelRegistry, VERSION, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "../src/checkpoint.js";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
 import { isObject, isObjectArray } from "../src/protocol.js";
+import { requestRemoteCompaction } from "../src/remote.js";
+import { TurnStateSlot } from "../src/turn-state.js";
 import { isolateAgentConfig, midConversationEffortModel, sessionFixture } from "./helpers.js";
 
 const settingsPath = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
@@ -226,5 +228,58 @@ test("compaction keeps the session effort switch for V2 and subsequent chat requ
   const continuation = responsesPayload(fixture.requests.at(-1)?.payload);
   assert.equal(continuation.reasoning.effort, "medium");
   assert.deepEqual(effortUpdates(continuation.input), [update("high")]);
+  assert.deepEqual(fixture.errors, []);
+});
+
+// Pi 1.7 added native Codex Responses effort history. The repository also tests with its locked Pi 1.5.
+const [piMajor, piMinor] = VERSION.split(".").map(Number);
+const nativeCodexEffort = piMajor > 1 || (piMajor === 1 && piMinor >= 7);
+for (const requestKind of ["chat", "V2"] as const) {
+  test(`Codex Responses ${requestKind} keeps initial effort and each later change with the rewrite enabled`,
+    { skip: nativeCodexEffort ? false : "Requires Pi 1.7 Codex effort serialization", timeout: 20_000 }, async (t) => {
+      await setEffortSwitch(true);
+      const fixture = await sessionFixture({ api: "openai-codex-responses", extensions: [codexCompaction],
+        models: (base) => [midConversationEffortModel(base)] });
+      t.after(() => fixture.close());
+      const registry = new ModelRegistry(fixture.runtime);
+      const { session } = fixture;
+      const cases = [
+        { level: "low", text: "Initial request", updates: [] },
+        { level: "high", text: "Increase effort before a high-effort reply", updates: [update("high")] },
+        { level: "high", text: "Continue after the high-effort reply", updates: [update("high")] },
+        { level: "low", text: "Return to the initial effort", updates: [update("high"), update("low")] },
+      ] as const;
+      for (const { level, text, updates } of cases) {
+        session.setThinkingLevel(level);
+        if (requestKind === "V2") {
+          await requestRemoteCompaction({
+            modelRegistry: registry, model: fixture.model, reasoning: level, reasoningEffortUpdates: true,
+            context: { messages: convertToLlm(session.sessionManager.buildSessionContext().messages) },
+            sessionId: session.sessionManager.getSessionId(), signal: AbortSignal.timeout(5_000), maxRetries: 0,
+            turnState: new TurnStateSlot(),
+          });
+        } else {
+          await session.prompt(text);
+        }
+        const { input, reasoning } = responsesPayload(fixture.requests.at(-1)?.payload);
+        assert.equal(input.at(-1)?.type === trigger.type, requestKind === "V2");
+        assert.deepEqual({ effort: reasoning.effort, updates: effortUpdates(input) }, { effort: "low", updates }, text);
+        if (requestKind === "V2") await session.prompt(text);
+      }
+      assert.deepEqual(fixture.errors, []);
+    });
+}
+
+test("Standard Responses still rewrites its request baseline and repeated updates", { timeout: 20_000 }, async (t) => {
+  await setEffortSwitch(true);
+  const fixture = await sessionFixture({ extensions: [codexCompaction], models: (base) => [midConversationEffortModel(base)] });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("Start at low effort.");
+  await fixture.session.prompt("Continue at low effort.");
+  fixture.session.setThinkingLevel("high");
+  await fixture.session.prompt("Increase effort.");
+  const { input, reasoning } = responsesPayload(fixture.requests.at(-1)?.payload);
+  assert.equal(reasoning.effort, "low");
+  assert.deepEqual(effortUpdates(input), [update("low"), update("high")]);
   assert.deepEqual(fixture.errors, []);
 });

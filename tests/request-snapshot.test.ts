@@ -289,62 +289,67 @@ test("observed declarations and cache fields survive newer messages without copy
 });
 
 for (const scenario of [
-  { name: "equal effort updates", prefixEffort: "low", suffixEffort: "low", tailEffort: "low", newMessage: true, trim: true },
-  { name: "different effort updates", prefixEffort: "low", suffixEffort: "high", tailEffort: "high", newMessage: true, trim: true },
-  { name: "only a request-level update after the join", prefixEffort: "low", suffixEffort: undefined, tailEffort: "low", newMessage: false, trim: true },
-  { name: "only a trailing prefix update", prefixEffort: "low", suffixEffort: undefined, tailEffort: undefined, newMessage: true, trim: false },
-  { name: "only a leading suffix update", prefixEffort: undefined, suffixEffort: "high", tailEffort: undefined, newMessage: true, trim: false },
-  { name: "neither side has an update", prefixEffort: undefined, suffixEffort: undefined, tailEffort: undefined, newMessage: true, trim: false },
-  { name: "an empty suffix and tail", prefixEffort: "low", suffixEffort: undefined, tailEffort: undefined, newMessage: false, trim: false },
-  { name: "a matching tail without a leading suffix update", prefixEffort: "low", suffixEffort: undefined, tailEffort: "high", newMessage: true, trim: true },
+  { name: "equal effort updates", prefixEffort: "low", suffixEffort: "low", tailEffort: "low", newMessage: true, reuse: "trim" },
+  { name: "different effort updates", prefixEffort: "low", suffixEffort: "high", tailEffort: "high", newMessage: true, reuse: "trim" },
+  { name: "only a request-level update after the join", prefixEffort: "low", suffixEffort: undefined, tailEffort: "low", newMessage: false, reuse: "trim" },
+  { name: "an effort update moved before its assistant reply", prefixEffort: "low", suffixEffort: "low", tailEffort: undefined, newMessage: true, reuse: "trim" },
+  { name: "only a trailing prefix update", prefixEffort: "low", suffixEffort: undefined, tailEffort: undefined, newMessage: true, reuse: "fresh" },
+  { name: "only a leading suffix update", prefixEffort: undefined, suffixEffort: "high", tailEffort: undefined, newMessage: true, reuse: "fresh" },
+  { name: "neither side has an update", prefixEffort: undefined, suffixEffort: undefined, tailEffort: undefined, newMessage: true, reuse: "keep" },
+  { name: "an empty suffix and tail", prefixEffort: "low", suffixEffort: undefined, tailEffort: undefined, newMessage: false, reuse: "fresh" },
+  { name: "a matching tail without a leading suffix update", prefixEffort: "low", suffixEffort: undefined, tailEffort: "high", newMessage: true, reuse: "trim" },
 ]) {
   test(`wire prefix join preserves input and contextual alignment for ${scenario.name}`, () => {
     const canonical = [system(), user()];
     const prefix: JsonObject[] = [{ role: "user", content: "source" }];
     if (scenario.prefixEffort) prefix.push({ type: "configuration_update", reasoning: { effort: scenario.prefixEffort } });
-    const tracker = observedRequest(canonical, { model: model.id, input: prefix });
+    const tracker = observedRequest(canonical, { ...wirePayload(), input: prefix });
     const { providerRequest: captured } = compactionRequest(tracker.current(), sessionId, target, canonical, inputs, declarationsInTranscript);
     assert.ok(captured?.prefix);
     const snapshot = { ...captured, prefix: { ...captured.prefix, contextual: prefix.map((_, index) => index === 0) } };
     const suffix: JsonObject[] = [];
     if (scenario.suffixEffort) suffix.push({ type: "configuration_update", reasoning: { effort: scenario.suffixEffort } });
-    if (scenario.newMessage) suffix.push({ role: "user", content: "new turn" });
+    if (scenario.newMessage) suffix.push(scenario.suffixEffort
+      ? { type: "message", role: "assistant", content: [{ type: "output_text", text: "Reply", annotations: [] }] }
+      : { role: "user", content: "new turn" });
     const tail: JsonObject[] = scenario.tailEffort
       ? [{ type: "configuration_update", reasoning: { effort: scenario.tailEffort } }] : [];
-    const fresh = { model: model.id, input: [
-      { role: "user", content: "discarded serialization" },
+    const fresh = { model: model.id, instructions: "fresh prompt", input: [
+      { role: "user", content: "fresh serialization" },
       { role: "user", content: [{ type: "input_text", text: snapshot.prefix.boundary }] },
       ...suffix,
       { role: "user", content: [{ type: "input_text", text: `${snapshot.prefix.boundary}_END` }] },
       ...tail,
     ] };
-    const contextItems = new Set([...suffix, ...tail].filter((item) => item.type === "configuration_update"));
+    const contextItems = new Set(suffix.filter((item) => item.role === "user"));
     const before = structuredClone({ snapshot, fresh });
     const result = applyProviderRequest(fresh, target, snapshot, contextItems);
-    const keptPrefix = scenario.trim ? prefix.slice(0, -1) : prefix;
+    const keptPrefix = scenario.reuse === "fresh" ? fresh.input.slice(0, 1)
+      : scenario.reuse === "trim" ? prefix.slice(0, -1) : prefix;
     assert.deepEqual(result.payload.input, [...keptPrefix, ...suffix, ...tail]);
+    assert.equal(result.payload.instructions, scenario.reuse === "fresh" ? fresh.instructions : wirePayload().instructions);
     assert.deepEqual(result.contextual, [
-      ...keptPrefix.map((_, index) => index === 0), ...[...suffix, ...tail].map((item) => contextItems.has(item)),
+      ...keptPrefix.map((_, index) => scenario.reuse !== "fresh" && index === 0),
+      ...[...suffix, ...tail].map((item) => contextItems.has(item)),
     ]);
-    assert.ok(Array.isArray(result.payload.input));
-    assert.equal(result.contextual.length, result.payload.input.length);
+    assert.equal(result.requestTailLength, tail.length);
     assert.deepEqual({ snapshot, fresh }, before);
   });
 }
 
-test("matching multi-item request tails replace observed values and preserve contextual flags", () => {
+test("a multi-item request tail preserves fresh history, fields and contextual flags", () => {
   const canonical = [system(), user()];
   const history = { role: "user", content: "observed source" };
   const observedTail = [{ type: "configuration_update", reasoning: { effort: "low" } },
     { type: "request_options", policy: "previous" }];
-  const tracker = observedRequest(canonical, { model: model.id, input: [history, ...observedTail] });
+  const tracker = observedRequest(canonical, { ...wirePayload(), input: [history, ...observedTail] });
   const { providerRequest: captured } = compactionRequest(tracker.current(), sessionId, target, canonical, inputs, declarationsInTranscript);
   assert.ok(captured?.prefix);
   const snapshot = { ...captured, prefix: { ...captured.prefix, contextual: [true, false, true] } };
   const suffix = { role: "user", content: "new turn" };
   const tail = [{ type: "configuration_update", reasoning: { effort: "high" } },
     { type: "request_options", policy: "current" }];
-  const fresh = { model: model.id, input: [
+  const fresh = { model: model.id, instructions: "fresh prompt", input: [
     { role: "user", content: "fresh serialization" },
     { role: "user", content: [{ type: "input_text", text: snapshot.prefix.boundary }] },
     suffix,
@@ -352,9 +357,10 @@ test("matching multi-item request tails replace observed values and preserve con
     ...tail,
   ] };
   const before = structuredClone({ snapshot, fresh });
-  const result = applyProviderRequest(fresh, target, snapshot, new Set([tail[0]]));
-  assert.deepEqual(result.payload.input, [history, suffix, ...tail]);
-  assert.deepEqual(result.contextual, [true, false, true, false]);
+  const result = applyProviderRequest(fresh, target, snapshot, new Set([suffix]));
+  assert.deepEqual(result.payload, { ...fresh, input: [fresh.input[0], suffix, ...tail] });
+  assert.deepEqual(result.contextual, [false, true, false, false]);
+  assert.equal(result.requestTailLength, tail.length);
   assert.deepEqual({ snapshot, fresh }, before);
 });
 
@@ -736,9 +742,11 @@ test("a persisted projection-only message rejects both snapshots without duplica
 
 test("a reordered repeated source message is not mistaken for a later persisted transient", () => {
   const canonical = [system(), user("repeat", 1), user("repeat", 2)];
-  const projected = [canonical[0], user("repeat", 0), user("repeat", 0)];
+  const projected = [canonical[0], canonical[2], canonical[1]];
   const tracker = preparedTracker(canonical, projected);
-  tracker.recordProviderRequest(sessionId, target, () => canonical, () => inputs.systemPrompt, () => ({ payload: wirePayload(), inputs, replay: "skipped" }));
+  const input = convertResponsesMessages(model, normalizeContext({ messages: projected }), new Set([model.provider]));
+  const payload = { ...wirePayload(), input };
+  tracker.recordProviderRequest(sessionId, target, () => canonical, () => inputs.systemPrompt, () => ({ payload, inputs, replay: "skipped" }));
   const suffix = user("repeat", 3);
   const current = [...canonical, suffix];
   const request = compactionRequest(tracker.current(), sessionId, target, current, inputs, declarationsInTranscript);

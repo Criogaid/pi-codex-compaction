@@ -211,7 +211,7 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
       content: [{ type: "output_text", text: "Found it.", annotations: [] }],
     };
 
-    const send = async (messages: AgentMessage[], requestTail: readonly JsonObject[] = []) => {
+    const send = async (messages: AgentMessage[], requestTail: readonly JsonObject[] = [], observedTail = requestTail.length ? observedUpdate : undefined) => {
       const registry = await testRegistry(withResponsesPayloadHook(provider, (payload) => ({
         ...payload, input: [...payload.input.flatMap((item) => item.role === "assistant" ? [historyUpdate, item] : [item]), ...requestTail],
       })));
@@ -226,7 +226,7 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
             // A distinct wire ID shows whether compaction reused the observed prefix.
             const observedInput = payload.input.slice(0, payload.input.length - requestTail.length)
               .map((item) => item.type === "function_call" ? { ...item, id: "fc_observed" } : item);
-            if (requestTail.length) observedInput.push(observedUpdate);
+            if (observedTail) observedInput.push(observedTail);
             const observed = { ...payload, input: observedInput, service_tier: "priority",
               ...(path === "server reference" ? { previous_response_id: "resp-observed" } : {}),
             };
@@ -263,7 +263,7 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
     assert.deepEqual(noTail, [...wirePrefix, trimmed, trigger]);
 
     // A non-empty assistant reply keeps the earlier tool result outside the trimmable suffix.
-    const historyOnly = await send([...history, reply]);
+    const historyOnly = await send([...history, reply], [], historyUpdate);
     assert.deepEqual(historyOnly, [...wirePrefix, wireOutput, historyUpdate, wireReply, trigger]);
 
     const withTail = await send(history, [currentUpdate]);

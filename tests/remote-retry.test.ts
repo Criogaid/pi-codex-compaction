@@ -105,7 +105,7 @@ async function fixture(api: ResponsesApi, resolve?: () => Promise<AuthResult | u
     turnState: new TurnStateSlot(),
     onPrepared: () => { prepared += 1; },
   };
-  function fetchReplies(reply: (attempt: number) => Response | Promise<Response>): typeof globalThis.fetch {
+  function fetchReplies(reply: (attempt: number, signal: AbortSignal) => Response | Promise<Response>): typeof globalThis.fetch {
     return async (input, init) => {
       assert.ok(payloads.length < 8, "Fixture request limit exceeded");
       const outgoing = new Request(input, init);
@@ -115,7 +115,7 @@ async function fixture(api: ResponsesApi, resolve?: () => Promise<AuthResult | u
       assert.ok(isObject(payload));
       payloads.push(payload);
       urls.push(outgoing.url);
-      return reply(payloads.length);
+      return reply(payloads.length, outgoing.signal);
     };
   }
   function assertAttempts(expected: number) {
@@ -388,6 +388,43 @@ for (const api of responsesApis) {
     const result = await requestRemoteCompaction(f.request);
     assert.equal(result.item.encrypted_content, "fresh-successful-checkpoint");
     f.assertAttempts(2);
+  });
+
+  test(`${api}: retries a TimeoutError while awaiting response headers within the retry budget`, async () => {
+    const f = await fixture(api);
+    const timedOut = () => { throw new DOMException("Fixture response headers timed out", "TimeoutError"); };
+    using _fetchScope = mockFetch(f.fetchReplies((attempt) => attempt === 1 ? timedOut() : success()));
+    const result = await requestRemoteCompaction({ ...f.request, maxRetries: 1 });
+    assert.equal(result.item.encrypted_content, "fresh-successful-checkpoint");
+    f.assertAttempts(2);
+  });
+
+  test(`${api}: a plain AbortError while awaiting response headers is not retried`, async () => {
+    const f = await fixture(api);
+    using _fetchScope = mockFetch(f.fetchReplies(() => {
+      throw new DOMException("Fixture response headers aborted", "AbortError");
+    }));
+    await assert.rejects(requestRemoteCompaction({ ...f.request, maxRetries: 1 }), Error);
+    f.assertAttempts(1);
+  });
+
+  test(`${api}: cancellation while awaiting response headers stops without retry`, { timeout: 2_000 }, async () => {
+    const f = await fixture(api);
+    const controller = new AbortController();
+    const waiting = Promise.withResolvers<void>();
+    const cancelled = new DOMException("Fixture user cancellation", "AbortError");
+    using _fetchScope = mockFetch(f.fetchReplies(async (_attempt, signal) => {
+      const aborted = once(signal, "abort");
+      waiting.resolve();
+      await aborted;
+      throw signal.reason;
+    }));
+    const pending = requestRemoteCompaction({ ...f.request, signal: controller.signal, maxRetries: 1 });
+    const rejected = assert.rejects(pending, (error) => error === cancelled);
+    await Promise.race([waiting.promise, pending]);
+    controller.abort(cancelled);
+    await rejected;
+    f.assertAttempts(1);
   });
 
   test(`${api}: does not infer a transport failure from an arbitrary error message`, async () => {

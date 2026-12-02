@@ -363,13 +363,13 @@ test("estimates prior checkpoint images and trims expanded history before the tr
   assert.deepEqual(result.contextual, [false, false]);
 });
 
-test("falls back to text classification when provider user counts differ from Pi origins", async () => {
+test("excludes every user item from plaintext when provider user counts differ from Pi origins", async () => {
   const hidden = { role: "user", content: [{ type: "input_text", text: "hidden without a marker" }] };
   const marked = { role: "user", content: [{ type: "input_text", text: "<environment_context>injected</environment_context>" }] };
   const registry = await testRegistry(providerInput([hidden, marked]));
   using _fetchScope = mockFetch(async () => response());
   const result = await requestRemoteCompaction({ ...request(registry), userItemOrigins: ["context"] });
-  assert.deepEqual(result.contextual, [false, false]);
+  assert.deepEqual(result.contextual, [true, true]);
   const prepared = await prepareRetention(result.promptInput, new AbortController().signal, result);
-  assert.deepEqual(buildReplacementHistory(prepared, result.item), [hidden, result.item]);
+  assert.deepEqual(buildReplacementHistory(prepared, result.item), [result.item]);
 });

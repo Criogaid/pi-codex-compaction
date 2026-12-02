@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { parseCheckpointDetails } from "../src/checkpoint.js";
 import codexCompaction from "../src/index.js";
 import { isObject } from "../src/protocol.js";
 import { fixtureImage, isolateAgentConfig, sessionFixture } from "./helpers.js";
@@ -148,3 +149,36 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   });
 }
+
+test("an earlier payload hook cannot make a hidden message eligible for plaintext retention", { timeout: 20_000 }, async (t) => {
+  const visible = "Visible question to retain.";
+  const hidden = "Hidden context without any marker.";
+  const injected = "Extra user item from the payload hook.";
+  const appendUser: ExtensionFactory = (pi) => void pi.on("before_provider_request", ({ payload }) => {
+    assert.ok(isObject(payload) && Array.isArray(payload.input));
+    return { ...payload, input: [...payload.input, { role: "user", content: [{ type: "input_text", text: injected }] }] };
+  });
+  const fixture = await sessionFixture({ extensions: [appendUser, codexCompaction] });
+  t.after(() => fixture.close());
+  await fixture.session.prompt(visible);
+  fixture.session.sessionManager.appendCustomMessageEntry("fixture-hidden", hidden, false);
+  await fixture.reopen();
+  for (let turn = 0; turn < 2; turn++) {
+    await fixture.session.prompt(`Request ${turn}. ${"Preserve the task constraints. ".repeat(80)}`);
+  }
+  assert.ok(JSON.stringify(fixture.requests.at(-1)?.payload.input).includes(injected));
+  await fixture.session.compact();
+  const compact = fixture.requests.at(-1)?.payload;
+  assert.ok(compact && Array.isArray(compact.input));
+  assert.equal(compact.input.at(-1)?.type, "compaction_trigger");
+  assert.ok(JSON.stringify(compact.input).includes(hidden));
+  const checkpoint = fixture.session.sessionManager.getBranch().findLast((entry) => entry.type === "compaction");
+  const details = parseCheckpointDetails(checkpoint?.details);
+  assert.ok(details);
+  const retained = JSON.stringify(details.replacementHistory);
+  assert.ok(retained.includes(visible));
+  assert.ok(!retained.includes(hidden));
+  assert.ok(!retained.includes(injected));
+  assert.ok(!JSON.stringify(compact.input).includes(injected));
+  assert.deepEqual(fixture.errors, []);
+});
