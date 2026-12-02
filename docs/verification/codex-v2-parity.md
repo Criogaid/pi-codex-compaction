@@ -24,7 +24,7 @@ GitHub 发布元数据的 `published_at` 为 **2026-11-24 00:03:55 UTC**，`prer
 | 功能请求头 | 会话始终把 `remote_compaction_v2` 加入 beta feature 列表，旧配置项标为 Removed。 | 通过 Pi 的请求头变换器为压缩请求合并该标识，固定走 SSE。 | 标识相同，应用范围和传输策略各由宿主决定。 |
 | 端点与 V2 触发 | 使用正常 Responses 路由，输入以 `CompactionTrigger` 结尾。 | 验证 Pi 的 Responses 端点或同源覆盖端点，展开唯一的旧检查点标记后追加末尾 trigger。 | 核心请求协议对应。 |
 | 请求声明 | 非空基础指令作为 `input` 的 developer 前缀。增量工具模式读取历史里的工具声明，Responses Lite 将剩余声明放进 `input`，其他路由使用顶层 `tools`。 | Pi 负责序列化和认证。快照匹配时复用实际观察到的完整 wire 前缀、工具声明和缓存字段。 | 保留 Pi 普通请求的布局与顺序，包括适配器使用的顶层 `instructions`。 |
-| 思考等级 | 支持的 OpenAI 模型默认可在窗口内固定原始 effort，并用 `configuration_update` 表达调整。压缩可复用仍受支持的 pin。 | 使用 Pi 当前 thinking level，匹配时复用观察到的 reasoning；请求级 effort 更新由 Pi 序列化。 | Codex 的窗口 pin 和 Pi 的请求快照各有生命周期。 |
+| 思考等级 | 支持的 OpenAI 模型默认可在窗口内固定原始 effort，并用 `configuration_update` 表达调整。压缩可复用仍受支持的 pin。 | 本表以 `reasoningEffortUpdates.enabled` 关闭为准。使用 Pi 的序列化，快照匹配时复用观察到的 reasoning。开启后，标准 Responses 使用窗口基线和去重规则，Pi 1.7.0 的 Codex Responses 沿用 Pi 已生成的基线和变化。 | Codex 的窗口 pin 和 Pi 的请求快照各有生命周期。 |
 | 压缩前容量裁剪 | 估算基础指令与历史，按模型的有效窗口从尾部替换连续工具输出。用户消息、函数输出和自定义工具输出才可携带尺寸提示，显式保留的条目可阻止裁剪。 | 使用请求模型窗口的 95%，估算并裁剪序列化后的历史，原样接回请求级尾部。按同样的来源规则配对尺寸提示。 | 裁剪范围和无元数据分组对应，Pi 的 95% 固定，Codex 可按模型调整。 |
 | 文本与密文估算 | 普通文本每 4 个 UTF-8 字节估 1 token，向上取整。压缩密文每 12 字节估 1 token，向上取整。文本截断保留头尾。 | 同样估算 `compaction`、`compaction_summary` 和带密文的 `context_compaction`，`reasoning` 独立估算。文本截断保持 Unicode 字符边界。 | 都是客户端预算估值，实际 tokenizer 由模型服务决定。 |
 | 图片预算 | 普通图片按 7,373 字节估计。原图探测尺寸，按 32px 方块计费，最多 10,000 个。原图文件引用取上限，探测失败取普通估值。使用 32 项 SHA-1 LRU。 | 采用相同估值常量和 LRU 容量，用 Pi 的 `resizeImage` 解码获取原图尺寸，并在单次请求内共享 URL 估值。 | 某些图片尺寸可读但像素解码失败，两端会取不同估值。 |
@@ -49,7 +49,7 @@ V2 先克隆并裁剪历史，再准备模型可见输入与工具，发送时�
 
 Codex 用同一套客户端构造普通及 V2 请求。V2 根据原历史中有无工具声明选择基础指令，再根据投影后的 `additional_tools` 判断是否只保留 WebSearch 的声明。客户端把非空基础指令放入 developer 前缀，Lite 将非空工具声明放入 `input`，其他路由使用顶层 `tools`。缓存 key 可以由会话派生、由宿主指定或省略，请求可携带缓存 TTL。[V2 请求准备][attempt]、[Responses 序列化][client-request]、[缓存 key 策略][cache-key]。
 
-插件按会话、模型、后端、源历史前缀、有效提示词、思考等级、工具及设置匹配快照。匹配时复用观察到的实际前缀，包括中途工具加载、隐藏工具投影、工具搜索与配对记录，以及 provider 钩子改写的历史。扩展识别普通请求末尾的单条 Pi 思考等级更新，V2 的尾部由私有的对话结束边界划定。V2 若在新增历史开头、助手输出前写入了同一等级的更新，也可以移除旧尾部并拼接，保留前缀与字段。尾部归属有歧义时采用 Pi 当次完整序列化。发送前移除内部边界，检查点只展开一次。临时提示词恢复到其未改变的源提示词时也可匹配。没有快照时由 Pi 序列化，依赖服务端会话引用的快照只复用独立字段。[请求复用验证记录](request-reuse.md)、[request-snapshot.ts](../../src/request-snapshot.ts)。
+插件按会话、模型、后端、源历史前缀、有效提示词、思考等级、工具及设置匹配快照。匹配时复用观察到的实际前缀，包括中途工具加载、隐藏工具投影、工具搜索与配对记录，以及 provider 钩子改写的历史。扩展识别普通请求末尾的单条 Pi 思考等级更新，V2 的尾部由私有的对话结束边界划定。V2 尾部为空且新增历史在助手输出前写入同一等级的更新时，可以移除旧尾部并拼接，V2 只发送该次等级切换的一条更新。尾部归属有歧义或用户项无法对应到 Pi 消息来源时，采用 Pi 当次序列化的历史。发送前移除内部边界，检查点只展开一次。临时提示词恢复到其未改变的源提示词时也可匹配。没有快照时由 Pi 序列化，依赖服务端会话引用的快照只复用独立字段。[请求复用验证记录](request-reuse.md)、[request-snapshot.ts](../../src/request-snapshot.ts)。
 
 独立字段包括已观察到的 `prompt_cache_key`、`prompt_cache_options` 的模式与 TTL、`parallel_tool_calls` 和完整 `text`。Codex V2 的 `output_schema` 为 `None`，Pi 复用的 `text` 可以含 `format`。Pi 的工具选择仍由适配器决定。凭证、响应 ID、预热操作、旧输出上限和传输标志由当前请求单独决定。[Codex V2 Prompt][attempt]、[Codex 请求字段][client-request]。
 
@@ -83,7 +83,7 @@ Codex 在首个 `Completed` 停止收集，要求此前收到恰好一条 compac
 
 Pi 额外接受优先级更高的 `retry-after-ms`，使用先墙钟后单调钟的采样次序，建议等待高于 Pi 有效正数上限和 60 秒中的较小值时停止重发。本地退避只用于允许退避的错误。建议头仅接受可见 ASCII、空格和制表符，限流文案只以 ASCII 空白分隔。与 Codex 的表示差异：Fetch 合并重复 HTTP 头（Codex 取首值）；流内 JSON 数字形式的头值经 JavaScript 数字转换（例如 `0.0` 读为 `0`，超过 `2^53` 的整数会舍入）；RFC 850 日期的日期与时间之间须为空格。标准 `Retry-After` 秒数在 `2^63` 到 `2^64`（不含）之间按超出等待上限处理，不受操作系统影响；超出 `u64` 或无法表示截止时间的秒数视为缺少建议；Pi 的 `retry-after-ms` 数值溢出视为超出等待上限。[retry_after.rs][retry-after]、[remote-retry.ts](../../src/remote-retry.ts)。
 
-Pi 对 HTTP 采用 `408`、`409`、`429`、`500`、`502`、`503`、`504` 状态白名单。永久 `error.code`（包括 `usage_limit_reached` 和 `usage_not_included`）可否决白名单，429 另查 `error.type` 的用量或配额限制，并尊重 `x-should-retry: false`。Codex 按错误映射和重试策略处理状态，其中部分永久码受状态约束。Codex 将结构合法的未知 `response.failed` 码归为通用可重试错误，Pi 要求已知暂时故障证据，拒绝把未知码、限流字样或畸形失败字段用作重试依据。Pi 还将明确的网络错误码、等待响应头时收到的 `DOMException` `TimeoutError`，以及有进展但缺少终止事件的 EOF 视为暂时故障。取消、会话变化和无效输出会终止尝试。[Codex 永久错误映射][terminal-errors]、[HTTP 错误转换][http-errors]、[流内错误映射][stream-errors]、[Codex 重试分类][error-policy]、[remote-retry.ts](../../src/remote-retry.ts)。
+Pi 对 HTTP 采用 `408`、`409`、`429`、`500`、`502`、`503`、`504` 状态白名单。永久 `error.code`（包括 `usage_limit_reached` 和 `usage_not_included`）可否决白名单，429 另查 `error.type` 的用量或配额限制，并尊重 `x-should-retry: false`。Codex 按错误映射和重试策略处理状态，其中部分永久码受状态约束。Codex 将结构合法的未知 `response.failed` 码归为通用可重试错误，Pi 要求已知暂时故障证据，拒绝把未知码、限流字样或畸形失败字段用作重试依据。扩展的网络错误分类器同时用于等待响应头和读取响应体，识别明确的网络错误码和 `DOMException` 的 `TimeoutError`。`openai-codex-responses` 的响应头计时器会产生这个 `TimeoutError`，标准 `openai-responses` 的 SDK 则产生 `AbortError`，该错误不触发重试。成功流有进展但缺少终止事件的 EOF 也是暂时故障。取消、会话变化和无效输出会终止尝试。[Codex 永久错误映射][terminal-errors]、[HTTP 错误转换][http-errors]、[流内错误映射][stream-errors]、[Codex 重试分类][error-policy]、[remote-retry.ts](../../src/remote-retry.ts)。
 
 Pi 的两个适配器都可能在独立 `error` 帧停止，扩展按实际终止的记录判断。Rust Codex 跳过未识别的独立错误，继续读后续记录。Pi Codex Responses 适配器跳过空 `data:`，标准 Responses 的 SDK 会把空数据当作 JSON 解析错误。[独立错误分派][standalone-error]、[SSE 读取][sse-reader]。
 
