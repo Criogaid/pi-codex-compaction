@@ -1,5 +1,6 @@
 // Own Codex V2 retention for Pi message items, including its enabled image-budget policy.
 // Reference: openai/codex rust-v0.172.0, compact_remote_v2.rs and compact_remote_v2_media.rs.
+import { itemTokenCount } from "./context-window.js";
 import type { HistoryGroup } from "./history-groups.js";
 import type { ImageEstimates } from "./image-budget.js";
 import { isInputImage, type JsonObject } from "./protocol.js";
@@ -31,11 +32,6 @@ function isImageOpenTag(part: unknown): boolean {
 function partTokenCount(part: unknown, images: ImageEstimates): number {
   if (isTextPart(part)) return approximateTokenCount(part.text);
   return isInputImage(part) ? approximateTokensFromBytes(images.bytes(part)) : 0;
-}
-function textTokenCount(item: JsonObject): number {
-  return Array.isArray(item.content)
-    ? item.content.reduce((tokens: number, part: unknown) => tokens + (isTextPart(part) ? approximateTokenCount(part.text) : 0), 0)
-    : 0;
 }
 function truncateTextMessage(item: RetainedMessage, maxTokens: number): RetainedMessage | undefined {
   let remaining = maxTokens;
@@ -84,7 +80,7 @@ export function buildReplacementHistory({ groups, images }: RetentionInput, comp
   const reversed: JsonObject[] = [];
   for (let index = groups.length - 1; index >= 0 && remaining > 0; index--) {
     const { source, notice } = groups[index];
-    const noticeTokens = notice ? Math.max(1, textTokenCount(notice)) : 0;
+    const noticeTokens = notice ? Math.max(1, itemTokenCount(notice, images)) : 0;
     const sourceTokens = Math.max(1, source.content.reduce<number>((sum, part) => sum + partTokenCount(part, images), 0));
     const hasImages = source.content.some(isInputImage);
     if (sourceTokens + noticeTokens <= remaining) {

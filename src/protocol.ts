@@ -154,7 +154,13 @@ function replaceMarker(item: JsonObject, marker: string, replacementHistory: rea
   ];
 }
 
-function locateCheckpointMarker(input: readonly unknown[], marker: string): { index: number; item: JsonObject } {
+function replayCheckpoint<T>(
+  payload: JsonObject,
+  input: readonly T[],
+  marker: string,
+  replacementHistory: readonly JsonObject[],
+  onReplay?: (items: readonly JsonObject[]) => void,
+): JsonObject & { input: (T | JsonObject)[] } {
   let total = 0;
   let location: { index: number; item: JsonObject } | undefined;
   for (const [index, item] of input.entries()) {
@@ -164,10 +170,20 @@ function locateCheckpointMarker(input: readonly unknown[], marker: string): { in
     total += count;
     location = total === 1 ? { index, item } : undefined;
   }
-  if (location) return location;
-  throw new CodexCompactionProtocolError(
-    `Provider payload contained ${total} checkpoint markers; expected exactly one`,
-  );
+  if (!location) {
+    throw new CodexCompactionProtocolError(
+      `Provider payload contained ${total} checkpoint markers; expected exactly one`,
+    );
+  }
+  const { index, item } = location;
+  return {
+    ...payload,
+    input: [
+      ...input.slice(0, index),
+      ...replaceMarker(item, marker, replacementHistory, onReplay),
+      ...input.slice(index + 1),
+    ],
+  };
 }
 
 export function rewriteCheckpointMarker(payload: unknown, marker: string, replacementHistory: readonly JsonObject[]): JsonObject {
@@ -175,15 +191,7 @@ export function rewriteCheckpointMarker(payload: unknown, marker: string, replac
     throw new CodexCompactionProtocolError("Codex payload is missing an input array");
   }
   const input: unknown[] = payload.input;
-  const { index, item } = locateCheckpointMarker(input, marker);
-  return {
-    ...payload,
-    input: [
-      ...input.slice(0, index),
-      ...replaceMarker(item, marker, replacementHistory),
-      ...input.slice(index + 1),
-    ],
-  };
+  return replayCheckpoint(payload, input, marker, replacementHistory);
 }
 
 function appendCompactionTrigger(payload: CompactionPayload): CompactionPayload {
@@ -199,19 +207,9 @@ export function prepareRemoteCompactionPayload(
   checkpoint: { marker: string; replacementHistory: readonly JsonObject[]; onReplay?: (items: readonly JsonObject[]) => void } | undefined,
   adaptHistory: (history: CompactionPayload) => CompactionPayload,
 ): CompactionPayload {
-  let history = payload;
-  if (checkpoint) {
-    const { input } = payload;
-    const { index, item } = locateCheckpointMarker(input, checkpoint.marker);
-    history = {
-      ...payload,
-      input: [
-        ...input.slice(0, index),
-        ...replaceMarker(item, checkpoint.marker, checkpoint.replacementHistory, checkpoint.onReplay),
-        ...input.slice(index + 1),
-      ],
-    };
-  }
+  const history = checkpoint
+    ? replayCheckpoint(payload, payload.input, checkpoint.marker, checkpoint.replacementHistory, checkpoint.onReplay)
+    : payload;
   return appendCompactionTrigger(adaptHistory(history));
 }
 

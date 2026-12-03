@@ -446,10 +446,7 @@ async function compactRemotely(
       }
       return { cancel: true };
     }
-    const retention = prepareRetention(response.promptInput, signal, {
-      images: response.images,
-      contextual: response.contextual,
-    });
+    const retention = prepareRetention(response.promptInput, signal, response);
     const replacementHistory = buildReplacementHistory(retention, response.item);
     const details = createCheckpointDetails({
       identity: response.identity,
@@ -654,7 +651,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   });
 
   pi.on("agent_settled", (_event, ctx) => {
-    turnState.endTurn();
+    turnState.reset();
     snapshots.recordSettledRun(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => providerRequestInputs(pi, ctx));
   });
 

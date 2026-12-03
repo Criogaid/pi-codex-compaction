@@ -72,11 +72,6 @@ export class TurnStateTracker {
     this.startTurn(sessionId, target);
   }
 
-  endTurn(): void {
-    this.active = undefined;
-    this.requestSlot = undefined;
-  }
-
   /**
    * `context` opens an agent-loop request. Pi's cache warmer replays a request through the same provider
    * callbacks without `context`, so only agent-loop responses latch. Capturing the slot here also keeps a

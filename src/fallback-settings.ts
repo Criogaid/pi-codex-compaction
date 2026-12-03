@@ -103,18 +103,8 @@ interface ParsedSettings {
 }
 
 function parseSettings(bytes: Buffer | undefined, path: string): ParsedSettings {
-  if (bytes === undefined) {
-    return {
-      configuration: {
-        remoteCompactionEnabled: DEFAULT_REMOTE_COMPACTION_ENABLED,
-        reasoningEffortUpdatesEnabled: DEFAULT_REASONING_EFFORT_UPDATES_ENABLED,
-        summaryModel: undefined,
-      },
-      rawSummaryModel: undefined,
-    };
-  }
   // Accept a UTF-8 BOM, reject invalid bytes, and never echo file contents in errors.
-  const settings: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  const settings: unknown = bytes === undefined ? {} : JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   if (!isObject(settings)) throw new Error("Compaction settings must be an object");
   const legacy = settings.version === LEGACY_SETTINGS_VERSION;
   const modelKey = legacy ? "fallback" : "summaryModel";
