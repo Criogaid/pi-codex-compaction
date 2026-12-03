@@ -1835,6 +1835,8 @@ test("layered recovery distinguishes unconfigured chat-model summaries, configur
 
   const unconfiguredOk = await seedLayeredSession();
   assert.ok(unconfiguredOk.result?.compaction);
+  assert.equal(parseCheckpointDetails(unconfiguredOk.result.compaction.details)?.version, 2);
+  assert.ok(!unconfiguredOk.notifications.some((notice) => /\/tree\b/.test(notice.message)));
   const warnings = unconfiguredOk.notifications.filter((item) => item.level === "warning");
   assert.equal(warnings.length, 1);
   assert.match(warnings[0].message, /using Pi compaction\./);
@@ -1979,10 +1981,57 @@ for (const reason of ["manual", "threshold", "overflow"] as const) {
     assert.equal(parseCheckpointDetails(result.compaction.details), undefined);
     assert.equal(fixture.remoteRequests(), 0);
     assert.equal(fixture.calls.length, 1);
+    assert.ok(!fixture.notifications.some((notice) => notice.level === "warning"));
     assert.equal(fixture.calls[0].options?.reasoning, "high");
     assert.match(JSON.stringify(fixture.calls[0].context), /Preserve the V2 switch test/);
     assert.equal(fixture.ctx.model, model);
     assert.equal(fixture.mock.pi.getThinkingLevel(), "low");
+  });
+}
+
+for (const { latest, hasUI, shouldWarn } of [
+  { latest: "V1 checkpoint", hasUI: true, shouldWarn: true },
+  { latest: "V1 checkpoint", hasUI: false, shouldWarn: false },
+  { latest: "Pi text summary", hasUI: true, shouldWarn: false },
+]) {
+  test(`V2 off uses text compaction after a ${latest} (UI=${hasUI})`, async () => {
+    let warningsAtSummary: string[] | undefined;
+    const fixture = await fallbackFixture({ currentModel: model, onRequest() {
+      warningsAtSummary = fixture.notifications.filter((notice) => notice.level === "warning").map((notice) => notice.message);
+    } });
+    const { ctx, event, mock, sessionManager } = fixture;
+    const checkpoint = await compactSession(mock, sessionManager, event.preparation.firstKeptEntryId, fixture);
+    assert.equal(checkpoint.version, 1);
+    const previous = sessionManager.getLeafEntry();
+    assert.ok(previous?.type === "compaction");
+    const next = { role: "user", content: "new work", timestamp: 3 } as const;
+    const nextId = sessionManager.appendMessage(next);
+    if (latest === "Pi text summary") {
+      event.preparation.previousSummary = "Pi summarized the newer work.";
+      sessionManager.appendCompaction(event.preparation.previousSummary, nextId, 150);
+    } else {
+      event.preparation.previousSummary = previous.summary;
+    }
+    event.preparation.messagesToSummarize = [next];
+    event.preparation.firstKeptEntryId = sessionManager.appendMessage({ role: "user", content: "keep this", timestamp: 4 });
+    event.branchEntries = sessionManager.getBranch();
+    ctx.hasUI = hasUI;
+    fixture.notifications.length = 0;
+    await writeFile(fallbackSettingsPath, JSON.stringify({
+      version: 2, remoteCompaction: { enabled: false },
+      summaryModel: { provider: fallbackModel.provider, model: fallbackModel.id, thinkingLevel: "high" },
+    }));
+
+    const result = await fixture.run();
+    assert.ok(result?.compaction);
+    assert.equal(parseCheckpointDetails(result.compaction.details), undefined);
+    assert.equal(fixture.remoteRequests(), 1, "Only the seed compaction should use V2");
+    assert.equal(fixture.calls.length, 1);
+    const warnings = fixture.notifications.filter((notice) => notice.level === "warning").map((notice) => notice.message);
+    assert.equal(warnings.length, shouldWarn ? 1 : 0);
+    assert.deepEqual(warningsAtSummary, warnings);
+    if (shouldWarn) assert.match(warnings[0], /\/tree\b/);
+    if (!hasUI) assert.deepEqual(fixture.notifications, []);
   });
 }
 

@@ -128,7 +128,7 @@ test("canonical matching ignores interleaved system messages and captures a sing
 
 test("a checkpoint projects the source before binding and reusing the ordinary request", () => {
   const kept = user("kept", 2);
-  const details = createCheckpointDetails({ identity: target.identity, checkpointId: "snapshot-checkpoint",
+  const details = createCheckpointDetails({ identity: target.identity,
     replacementHistory: [{ type: "compaction", encrypted_content: "opaque" }], keptMessages: [kept] });
   const summary: AgentMessage = { role: "compactionSummary", summary: fallbackSummary(details.checkpointId), tokensBefore: 100, timestamp: 1 };
   const head = system();
@@ -148,7 +148,7 @@ test("a checkpoint projects the source before binding and reusing the ordinary r
 });
 
 test("an invalid checkpoint projection cannot publish an ordinary context snapshot", () => {
-  const details = createCheckpointDetails({ identity: target.identity, checkpointId: "invalid-projection",
+  const details = createCheckpointDetails({ identity: target.identity,
     replacementHistory: [{ type: "compaction", encrypted_content: "opaque" }], keptMessages: [user("kept", 2)] });
   const canonical: AgentMessage[] = [system(), { role: "compactionSummary", summary: fallbackSummary(details.checkpointId), tokensBefore: 100, timestamp: 1 }, user("edited kept", 2)];
   const tracker = new RequestSnapshotTracker();

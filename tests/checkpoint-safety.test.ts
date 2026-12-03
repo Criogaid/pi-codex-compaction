@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { getLatestCompactionEntry, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { getLatestCompactionEntry, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { resolveLatestCheckpoint } from "../src/checkpoint.js";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
@@ -242,7 +242,7 @@ test("installs and replays layered recovery when an excluded !! bash command run
 });
 
 for (const separateFallback of [false, true]) {
-  test(`carries layered textSummary into native text compaction after V2 is disabled (separate fallback=${separateFallback})`, { timeout: 20_000 }, async (t) => {
+  test(`warns and carries layered textSummary into native text compaction after V2 is disabled (separate fallback=${separateFallback})`, { timeout: 20_000 }, async (t) => {
     await rm(configPath, { force: true });
     let failRemote = false;
     const fixture = await sessionFixture({
@@ -280,8 +280,18 @@ for (const separateFallback of [false, true]) {
         : {}),
     }));
 
+    const warnings: string[] = [];
+    const ui = {
+      notify(message, level) { if (level === "warning") warnings.push(message); },
+      setStatus() {},
+    } satisfies Pick<ExtensionUIContext, "notify" | "setStatus">;
+    // The compaction hook only uses these two UI methods.
+    await fixture.session.bindExtensions({ mode: "rpc", uiContext: ui as unknown as ExtensionUIContext, onError: (error) => fixture.errors.push(error.error) });
+
     const requestCount = fixture.requests.length;
     await fixture.session.compact();
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /\/tree\b/);
     const summaryRequests = fixture.requests.slice(requestCount);
     assert.ok(summaryRequests.length > 0);
     const summaryInput = JSON.stringify(summaryRequests.map((request) => request.payload.input));

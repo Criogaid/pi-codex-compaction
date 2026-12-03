@@ -42,13 +42,11 @@ function user(text: string, timestamp = 1): UserMessage {
 function rawUser(text: string) {
   return { role: "user", content: [{ type: "input_text", text }] };
 }
-function checkpoint(kept: AgentMessage[] = [user("kept", 2)], id = "checkpoint-123") {
+function checkpoint(kept: AgentMessage[] = [user("kept", 2)]) {
   return createCheckpointDetails({
     identity,
     replacementHistory: [rawUser("old"), opaque],
     keptMessages: kept,
-    checkpointId: id,
-    createdAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
@@ -211,8 +209,8 @@ test("skips request projection without the summary, with ambiguous provenance, o
 });
 
 test("selects checkpoints from the active fork only", () => {
-  const first = checkpoint([], "checkpoint-first");
-  const second = checkpoint([], "checkpoint-second");
+  const first = checkpoint([]);
+  const second = checkpoint([]);
   const entry = (id: string, details: ReturnType<typeof checkpoint>, parentId: string | null): CompactionEntry => ({
     type: "compaction",
     id,
@@ -510,7 +508,7 @@ test("checkpointHistory frames a layered v2 text summary like Pi's compaction su
   session.appendMessage(user("before-a", 1));
   const keptByA = user("kept-by-a", 2);
   const firstKeptA = session.appendMessage(keptByA);
-  const prior = checkpoint([keptByA], "checkpoint-base");
+  const prior = checkpoint([keptByA]);
   session.appendCompaction(fallbackSummary(prior.checkpointId), firstKeptA, 100, prior);
   session.appendMessage(user("dropped-after-a", 3));
   const firstKeptB = session.appendMessage(user("retained-tail", 4));
