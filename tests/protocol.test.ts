@@ -17,6 +17,14 @@ test("counts one completed output item without counting response.output twice", 
   assert.deepEqual(collector.finish(), item);
 });
 
+test("keeps the completed checkpoint when another output item arrives afterward", () => {
+  const collector = createCompactionCollector();
+  collector.observe(done);
+  collector.observe(completed);
+  collector.observe({ ...done, item: { ...item, encrypted_content: "late" } });
+  assert.deepEqual(collector.finish(), item);
+});
+
 test("rejects a compaction output item that arrives after response.completed", () => {
   const collector = createCompactionCollector();
   collector.observe({ type: "response.created" });
@@ -137,6 +145,11 @@ test("rejects identical duplicate output events as Codex does", () => {
   const collector = createCompactionCollector();
   collector.observe(done);
   assert.throws(() => collector.observe(done), duplicateOutputError);
+});
+
+test("rejects a completed compaction item with empty ciphertext", () => {
+  const collector = createCompactionCollector();
+  assert.throws(() => collector.observe({ ...done, item: { ...item, encrypted_content: "" } }), CodexCompactionProtocolError);
 });
 
 test("requires output_item.done and response.completed", () => {

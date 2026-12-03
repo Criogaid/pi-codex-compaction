@@ -118,6 +118,39 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     }
   });
 
+  test(`real ${api} V2 rebuilds the transcript when chat input includes an item reference`, { timeout: 20_000 }, async () => {
+    const reference = { type: "item_reference", id: "fixture-item" };
+    const addReference: ExtensionFactory = (pi) => {
+      pi.on("before_provider_request", ({ payload }) => {
+        assert.ok(isObject(payload) && Array.isArray(payload.input));
+        const input = payload.input.slice();
+        const firstReply = input.findIndex((item) => isObject(item) && item.role === "assistant");
+        if (firstReply >= 0) input[firstReply] = reference;
+        return { ...payload, previous_response_id: undefined, input };
+      });
+    };
+    const fixture = await sessionFixture({ api, extensions: [requestTransform(), addReference, codexCompaction] });
+    try {
+      for (let turn = 1; turn <= 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the task constraints. ".repeat(60)}`);
+      const ordinary = fixture.requests.at(-1)?.payload;
+      assert.ok(ordinary && Array.isArray(ordinary.input));
+      assert.ok(ordinary.input.some((item) => isObject(item) && item.id === reference.id));
+      assert.ok(!JSON.stringify(ordinary.input).includes("Fixture reply 1."));
+      assert.equal(ordinary.previous_response_id, undefined);
+
+      await fixture.session.compact();
+      const compact = fixture.requests.at(-1)?.payload;
+      assert.ok(compact && Array.isArray(compact.input));
+      assert.deepEqual(compact.input.at(-1), { type: "compaction_trigger" });
+      assert.ok(!compact.input.some((item) => isObject(item) && item.type === "item_reference"));
+      assert.ok(JSON.stringify(compact.input).includes("Fixture reply 1."));
+      assert.equal(compact.prompt_cache_key, ordinary.prompt_cache_key);
+      assert.deepEqual(fixture.errors, []);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test(`real ${api} V2 compaction succeeds after an ordinary request has sparse history`, { timeout: 20_000 }, async () => {
     let removeHistory = false;
     const removeHistoryItem: ExtensionFactory = (pi) => {
@@ -160,14 +193,25 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 }
 
 test("real session drops observed request fields when thinking or active tools change", { timeout: 20_000 }, async () => {
-  for (const change of ["thinking", "tools"] as const) {
+  for (const change of ["thinking", "tools", "settled tools"] as const) {
     let controls: ExtensionAPI | undefined;
-    const fixture = await sessionFixture({ extensions: [requestTransform((pi) => { controls = pi; }), codexCompaction] });
+    let changeAtSettlement = false;
+    const changeToolsWhileSettling: ExtensionFactory = (pi) => {
+      pi.on("agent_settled", () => {
+        if (changeAtSettlement) pi.setActiveTools(["router"]);
+      });
+    };
+    const fixture = await sessionFixture({ extensions: [
+      requestTransform((pi) => { controls = pi; }), changeToolsWhileSettling, codexCompaction,
+    ] });
     try {
-      for (let turn = 1; turn <= 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep the current decisions. ".repeat(80)}`);
+      for (let turn = 1; turn <= 3; turn++) {
+        changeAtSettlement = change === "settled tools" && turn === 3;
+        await fixture.session.prompt(`Task ${turn}. ${"Keep the current decisions. ".repeat(80)}`);
+      }
       assert.ok(controls);
       if (change === "thinking") fixture.session.setThinkingLevel("high");
-      else controls.setActiveTools(["router"]);
+      if (change === "tools") controls.setActiveTools(["router"]);
       await fixture.session.compact();
       const payload = fixture.requests.at(-1)?.payload;
       assert.ok(payload && Array.isArray(payload.input));

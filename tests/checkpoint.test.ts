@@ -198,6 +198,12 @@ test("skips request projection when a rewrite and insertion share one retained m
     "Pi must keep its request, including the inserted message, when checkpoint replay is ambiguous");
 });
 
+test("does not consume the first live user message when a request prunes a same-timestamp retained message", () => {
+  const live = user("live input", 2);
+  const { details, summary, canonical } = transcript([user("kept", live.timestamp)], [live]);
+  assert.equal(projectCheckpointTranscript([summary, live], canonical, details), undefined);
+});
+
 test("skips request projection without the summary, with ambiguous provenance, or with changed canonical history", () => {
   const { details, summary, canonical } = transcript([user("kept", 2)], [user("after", 6)]);
   assert.equal(projectCheckpointTranscript([user("[tagged] kept", 2), user("after", 6)], canonical, details), undefined);

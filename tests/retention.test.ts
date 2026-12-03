@@ -90,6 +90,14 @@ test("does not backfill older messages when a boundary image cannot fit", async 
   assert.deepEqual(await retain([user("must not backfill"), { role: "user", content: [image] }, newest]), [newest, opaque]);
 });
 
+test("does not backfill when the boundary image notice alone exhausts the budget", async () => {
+  const image = { type: "input_image", file_id: "boundary", detail: "original" };
+  const notice = { role: "developer", content: [{ type: "input_text", text: "<image_resize_notice>resized</image_resize_notice>" }] };
+  const newest = user("x".repeat((RETAINED_MESSAGE_TOKEN_BUDGET - 1) * 4));
+  const input = [user("old"), { role: "user", content: [image] }, notice, newest];
+  assert.deepEqual(await retain(input), [newest, opaque]);
+});
+
 test("drops an image and its labels atomically when only the image would fit", async () => {
   const image = { type: "input_image", file_id: "original", detail: "original" };
   const newest = user("x".repeat((RETAINED_MESSAGE_TOKEN_BUDGET - 10_000) * 4));

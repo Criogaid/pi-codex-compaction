@@ -101,6 +101,35 @@ for (const remoteCompactionEnabled of [true, false]) {
   });
 }
 
+const settingsByteLimit = 16 * 1024;
+
+test("reads configuration at the byte limit and rejects one extra byte", async () => {
+  await writeSettings({ version: 2, remoteCompaction: { enabled: false } });
+  const contents = await readFile(settingsPath, "utf8");
+  const exact = contents.padEnd(settingsByteLimit);
+  await writeFile(settingsPath, exact);
+  assert.equal((await loadCompactionSettings(settingsPath)).configuration.remoteCompactionEnabled, false);
+
+  await writeFile(settingsPath, `${exact} `);
+  await assert.rejects(loadCompactionSettings(settingsPath), /within 16384 bytes/);
+});
+
+test("saves configuration at the UTF-8 byte limit and preserves it on overflow", async () => {
+  await (await loadCompactionSettings(settingsPath)).save({ summaryModel });
+  const initial = await readFile(settingsPath);
+  const remaining = settingsByteLimit - initial.length;
+  const model = summaryModel.model + "é".repeat(Math.floor(remaining / 2)) + "x".repeat(remaining % 2);
+  const exact = { ...summaryModel, model };
+  await (await loadCompactionSettings(settingsPath)).save({ summaryModel: exact });
+  const contents = await readFile(settingsPath);
+  assert.equal(contents.length, settingsByteLimit);
+  const saved = await loadCompactionSettings(settingsPath);
+  assert.deepEqual(saved.configuration.summaryModel, exact);
+
+  await assert.rejects(saved.save({ summaryModel: { ...exact, model: `${model}x` } }), /must not exceed 16384 bytes/);
+  assert.deepEqual(await readFile(settingsPath), contents);
+});
+
 for (const { name, fallback, expected } of [
   { name: "implicit enabled", fallback: summaryModel, expected: summaryModel },
   { name: "enabled", fallback: { enabled: true, ...summaryModel }, expected: summaryModel },

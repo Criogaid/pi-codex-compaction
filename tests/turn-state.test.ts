@@ -375,10 +375,14 @@ test("threshold compaction before the next prompt has no settled turn token", { 
   }
 });
 
-for (const activeToken of [undefined, "overflow-turn-state"]) {
+for (const { activeToken, status } of [
+  { activeToken: undefined, status: 300 },
+  { activeToken: undefined, status: 400 },
+  { activeToken: "overflow-turn-state", status: 400 },
+]) {
   test(activeToken
     ? "overflow compaction and its continuation replay the active turn token"
-    : "a failed chat response does not seed turn state for overflow recovery", { timeout: 20_000 }, async () => {
+    : `HTTP ${status} does not seed turn state for overflow recovery`, { timeout: 20_000 }, async () => {
     let ordinaryCalls = 0;
     const reasons: string[] = [];
     const fixture = await sessionFixture({
@@ -393,7 +397,7 @@ for (const activeToken of [undefined, "overflow-turn-state"]) {
         }
         if (ordinaryCalls === (activeToken ? 4 : 3)) {
           return Response.json({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model" } }, {
-            status: 400, headers: { [TURN_STATE_HEADER]: "failed-chat-state" },
+            status, headers: { [TURN_STATE_HEADER]: "failed-chat-state" },
           });
         }
         return sseResponse(textEvents(ordinaryCalls, `Reply. ${"word ".repeat(80)}`));

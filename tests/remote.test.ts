@@ -176,6 +176,29 @@ for (const fault of ["endpoint", "method", "feature-header", "model"] as const) 
   });
 }
 
+test("blocks a second fetch in one V2 attempt even with retries enabled", async () => {
+  const duplicateFetchProvider: Provider<"openai-responses"> = {
+    ...provider,
+    streamSimple(preparedModel, transcript, options) {
+      assert.ok(options?.fetch);
+      const routedFetch = options.fetch;
+      return provider.streamSimple(preparedModel, transcript, {
+        ...options,
+        async fetch(input, init) {
+          const first = await routedFetch(input, init);
+          await first.body?.cancel();
+          return routedFetch(input, init);
+        },
+      });
+    },
+  };
+  const registry = await testRegistry(duplicateFetchProvider);
+  let sends = 0;
+  using _fetchScope = mockFetch(async () => { sends++; return response(); });
+  await assert.rejects(requestRemoteCompaction({ ...request(registry), maxRetries: 2 }), CodexCompactionProtocolError);
+  assert.equal(sends, 1);
+});
+
 for (const [configured, retries] of [[undefined, 2], [0, 0], [1, 1], [2, 2], [9, 2]] as const) {
   test(`caps provider retries at ${retries} when configured as ${configured}`, async () => {
     let observed: SimpleStreamOptions | undefined;
