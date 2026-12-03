@@ -70,7 +70,7 @@ async function chooseAction(
   const modelValue = summary.error !== undefined ? "Invalid"
     : summary.value === undefined ? CHAT_MODEL_LABEL : `${summary.value.provider}/${summary.value.model} (${summary.value.thinkingLevel})`;
   const items: (SettingItem & { readonly id: SettingsAction })[] = [
-    { id: "remote", label: REMOTE_LABEL, currentValue: switchValue("remote"), values: ["Off", "On"], description: "When On, try V2 with the chat model. When Off, unsupported, or failed, use text summaries. Turning V2 off does not affect previously compressed chat history." },
+    { id: "remote", label: REMOTE_LABEL, currentValue: switchValue("remote"), values: ["Off", "On"], description: "When On, try V2 with the chat model. When Off, unsupported, or failed, use text summaries. Turning V2 off keeps the last V2 checkpoint in use until the next compaction; that text summary cannot read it." },
     { id: "effort", label: EFFORT_LABEL, currentValue: switchValue("effort"), values: ["Off", "On"], description: "When On, send reasoning-effort changes the way Codex does, for chat requests and V2 alike. Replaces the separate pi-codex-reasoning-effort extension; do not enable both." },
     { id: "model", label: SUMMARY_MODEL_LABEL, currentValue: modelValue, values: ["Choose"], description },
   ];

@@ -56,6 +56,8 @@ const STATUS_KEY = "codex-compaction";
 const COMPLETION_ENTRY_TYPE = "pi-codex-compaction-completed";
 const INCOMPATIBLE_BACKEND_WARNING =
   "The active Codex checkpoint cannot replay on this provider backend; only its fallback marker and retained recent messages remain available.";
+const OPAQUE_HISTORY_DROPPED_WARNING =
+  "A text summary cannot read the encrypted history of the last V2 compaction, so this compaction drops it. To get it back, use /tree to return to a message before this compaction.";
 
 interface CompletionEntryData {
   message: string;
@@ -276,8 +278,9 @@ async function compactFallback(
     // lets Pi's native compaction keep its starting model and before_provider_headers hook while carrying
     // a v2 layer's plain text forward for both native and configured-model summaries.
     const checkpoint = remoteError === undefined ? resolveLatestCheckpoint(event.branchEntries) : undefined;
-    if (checkpoint?.state === "parsed" && checkpoint.details.version === 2) {
-      event.preparation.previousSummary = checkpoint.details.textSummary;
+    if (checkpoint?.state === "parsed") {
+      if (checkpoint.details.version === 2) event.preparation.previousSummary = checkpoint.details.textSummary;
+      if (ctx.hasUI) ctx.ui.notify(OPAQUE_HISTORY_DROPPED_WARNING, "warning");
     }
     const result = await run.summarize({ preparation: event.preparation }, remoteError);
     if (!run.owned()) return { cancel: true };
