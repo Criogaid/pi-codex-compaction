@@ -384,18 +384,16 @@ export function createCheckpointDetails(input: {
   identity: ProviderIdentity;
   replacementHistory: JsonObject[];
   keptMessages: readonly AgentMessage[];
-  checkpointId?: string;
-  createdAt?: string;
 }): CodexCheckpointDetails {
   const details: CodexCheckpointDetails = {
     kind: CHECKPOINT_KIND,
     version: CHECKPOINT_VERSION,
-    checkpointId: input.checkpointId ?? randomUUID(),
+    checkpointId: randomUUID(),
     ...input.identity,
     protocol: REMOTE_COMPACTION_PROTOCOL,
     replacementHistory: structuredClone(input.replacementHistory),
     keptMessageFingerprints: input.keptMessages.map(fingerprintMessage),
-    createdAt: input.createdAt ?? new Date().toISOString(),
+    createdAt: new Date().toISOString(),
   };
   const parsed = parseCheckpointDetails(details);
   if (!parsed) throw new Error("Created an invalid Codex checkpoint");
