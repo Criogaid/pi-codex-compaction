@@ -257,6 +257,41 @@ test("a saved v1 checkpoint resumes through a real session after the package ren
   }
 });
 
+for (const [id, omitSchema] of [
+  ["gpt-5", true], ["gpt-5-mini", true], ["gpt-5.1-codex", true], ["gpt-5.2", true],
+  ["openai.gpt-5.2-pro", true], ["gpt-5.4-nano", true], ["gpt-5.4-nano-2026-03-17", true],
+  ["gpt-5.2-codex", false], ["openai.gpt-5.2-codex-mini", false], ["gpt-5.20", false],
+  ["gpt-5.4", false], ["gpt-6.3-astra", false],
+] as const) {
+  test(`V2 ${omitSchema ? "omits" : "preserves"} the sampled JSON schema for ${id}`, async (t) => {
+    const format = { type: "json_schema", name: "answer", strict: true,
+      schema: { type: "object", properties: {}, additionalProperties: false } };
+    const controls = id === "gpt-5" ? {} : { verbosity: "low" };
+    const text = { ...controls, format };
+    const fixture = await sessionFixture({
+      api: id.startsWith("openai.") ? "openai-responses" : "openai-codex-responses",
+      models: (base) => [{ ...base, id }],
+      extensions: [(pi) => {
+        pi.on("before_provider_request", ({ payload }) => {
+          assert.ok(isObject(payload));
+          return { ...payload, text, prompt_cache_key: "schema-prefix" };
+        });
+      }, codexCompaction],
+    });
+    t.after(() => fixture.close());
+    await fixture.session.prompt("Preserve the agreed constraints. ".repeat(80));
+    await fixture.session.prompt("Summarize the decisions. ".repeat(80));
+    assert.deepEqual(fixture.requests.at(-1)?.payload.text, text);
+    await fixture.session.compact();
+    const compact = fixture.requests.at(-1)?.payload;
+    assert.ok(compact && Array.isArray(compact.input));
+    assert.deepEqual(compact.input.at(-1), { type: "compaction_trigger" });
+    assert.equal(compact.prompt_cache_key, "schema-prefix");
+    assert.deepEqual(compact.text, omitSchema ? (id === "gpt-5" ? undefined : controls) : text);
+    assert.deepEqual(fixture.errors, []);
+  });
+}
+
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
   test(`${api} keeps the wire prefix after a forced prompt settles and across repeated checkpoints`, { timeout: 20_000 }, async () => {
     let hiddenMessages = 0;

@@ -16,6 +16,14 @@ const REMOTE_COMPACTION_FEATURE = "remote_compaction_v2";
 const REQUEST_TIMEOUT_MS = 300_000;
 const MISSING_PAYLOAD_MESSAGE = "Provider did not expose a request payload";
 const UNEXPECTED_PAYLOAD_MODEL = "Provider payload used an unexpected model";
+const LEGACY_COMPACTION_FAMILIES = ["gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5.4-nano"];
+
+// Codex compact_remote_v2_attempt.rs excludes GPT-5.2-Codex even under Bedrock's openai. prefix.
+function usesLegacyCompaction(modelId: string): boolean {
+  const slug = modelId.replace(/^openai\./, "");
+  return !slug.startsWith("gpt-5.2-codex") &&
+    LEGACY_COMPACTION_FAMILIES.some((family) => slug === family || slug.startsWith(`${family}-`));
+}
 
 /** A confirmed transient failure can use layered recovery when resending stops. */
 export class RemoteCompactionTransientError extends Error {
@@ -205,6 +213,13 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
             });
             // Boundary, marker, and trigger errors take precedence over a payload model mismatch.
             if (body.model !== model.id) throw new CodexCompactionProtocolError(UNEXPECTED_PAYLOAD_MODEL);
+            // Legacy models write summaries on the final channel, where a chat schema constrains them.
+            const { text } = body;
+            if (isObject(text) && isObject(text.format) && text.format.type === "json_schema" && usesLegacyCompaction(model.id)) {
+              const { format: _schema, ...controls } = text;
+              if (Object.keys(controls).length) body.text = controls;
+              else delete body.text;
+            }
             const sent = body.input.slice(0, -1);
             const contextual = sent.map((item) => contextItems.has(item));
             prepared = { promptInput: structuredClone(sent), images: estimates, contextual, body: structuredClone(body) };
