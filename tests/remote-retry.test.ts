@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { setImmediate as nextEventLoopTurn, setTimeout as delay } from "node:timers/promises";
@@ -836,9 +836,9 @@ for (const api of responsesApis) {
 
   test(`${api}: follows redirects for provider URLs and endpoint overrides`, { timeout: 10_000 }, async (t) => {
     const successfulBody = await success().text();
-    const paths: string[] = [];
+    const received: IncomingMessage[] = [];
     const server = createServer((request, response) => {
-      paths.push(request.url ?? "");
+      received.push(request);
       request.resume();
       if (request.url === "/final") {
         response.writeHead(200, streamHeaders);
@@ -858,7 +858,7 @@ for (const api of responsesApis) {
     assert.ok(address && typeof address !== "string");
     const origin = `http://127.0.0.1:${address.port}`;
     for (const endpoint of [undefined, `${origin}/custom/responses`]) {
-      paths.length = 0;
+      received.length = 0;
       const f = await fixture(api);
       const model = { ...f.request.model, baseUrl: `${origin}/backend-api`,
         compat: { ...f.request.model.compat, supportsStore: false,
@@ -866,8 +866,12 @@ for (const api of responsesApis) {
       const result = await requestRemoteCompaction({ ...f.request, model });
       assert.equal(result.item.encrypted_content, "fresh-successful-checkpoint");
       assert.equal(f.options.length, 1, "Following a redirect is still one provider attempt");
-      assert.deepEqual(paths, [endpoint ? "/custom/responses" : api === "openai-responses"
+      assert.deepEqual(received.map((request) => request.url), [endpoint ? "/custom/responses" : api === "openai-responses"
         ? "/backend-api/responses" : "/backend-api/codex/responses", "/final"]);
+      for (const { headers } of received) {
+        assert.equal(headers["x-codex-exclude"], "tools,usage.attribution");
+        assert.equal(headers["x-codex-exclude-stream-fields"], "delta.sequence_number,reasoning.added.encrypted_content");
+      }
     }
   });
 

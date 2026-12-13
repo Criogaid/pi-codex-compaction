@@ -36,6 +36,30 @@ function response(): Response {
 }
 
 for (const api of ["openai-responses", "openai-codex-responses"] as const) {
+  test(`${api} V2 preserves explicit model and auth exclusions on each attempt`, async () => {
+    const provider: Provider = api === "openai-responses" ? openaiProvider() : openaiCodexProvider();
+    const base = provider.getModels().find((model) => model.id === "gpt-6.1-sol");
+    assert.ok(base);
+    const model = { ...base, baseUrl: "https://gateway.example/v1", headers: { "X-Codex-Exclude-Stream-Fields": "" } };
+    let resolutions = 0;
+    const modelRegistry = await testRegistry(provider, async () => ({
+      auth: { apiKey, headers: { "X-Codex-Exclude": ++resolutions === 1 ? "tools" : null } },
+    }));
+    const observed: Headers[] = [];
+    using _fetchScope = mockFetch(async (input, init) => {
+      observed.push(new Request(input, init).headers);
+      if (observed.length === 1) return Response.json({ error: { code: "server_error" } },
+        { status: 503, headers: { "retry-after-ms": "1" } });
+      return response();
+    });
+    await requestRemoteCompaction({
+      modelRegistry, model, context, reasoning: "low", reasoningEffortUpdates: false, sessionId,
+      signal: AbortSignal.timeout(5_000), maxRetries: 1, turnState: new TurnStateSlot(),
+    });
+    assert.deepEqual(observed.map((headers) => headers.get("x-codex-exclude")), ["tools", null]);
+    assert.deepEqual(observed.map((headers) => headers.get("x-codex-exclude-stream-fields")), ["", ""]);
+  });
+
   for (const reasoning of ["off", "medium", "high", "max"] satisfies ThinkingLevel[]) {
     test(`${api} compaction inherits ${reasoning} thinking and session caching`, async () => {
       const provider: Provider = api === "openai-responses" ? openaiProvider() : openaiCodexProvider();
@@ -87,6 +111,8 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       for (const header of ["session-id", "x-client-request-id", "chatgpt-account-id"]) {
         assert.equal(compactHeaders?.get(header), ordinaryHeaders?.get(header), header);
       }
+      assert.equal(ordinaryHeaders?.has("x-codex-exclude"), false);
+      assert.equal(ordinaryHeaders?.has("x-codex-exclude-stream-fields"), false);
     });
   }
 }

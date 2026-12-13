@@ -73,8 +73,16 @@ export interface RemoteCompactionResponse {
   contextual: boolean[];
 }
 
-export function mergeRemoteCompactionHeader(headers: ProviderHeaders, turnState?: string): ProviderHeaders {
-  const merged = { ...headers };
+function compactionHeaders(headers: ProviderHeaders, modelHeaders: Model<Api>["headers"], turnState?: string): ProviderHeaders {
+  const defaults: ProviderHeaders = {
+    "x-codex-exclude": "tools,usage.attribution",
+    "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+  };
+  // Pi merges model headers after this hook. Explicit empty values and auth deletions also opt out.
+  for (const source of [modelHeaders, headers]) {
+    for (const name in source) delete defaults[name.toLowerCase()];
+  }
+  const merged = { ...defaults, ...headers };
   const existingKey = Object.keys(merged).find((key) => key.toLowerCase() === "x-codex-beta-features");
   const features = new Set(((existingKey ? merged[existingKey] : "") ?? "")
     .split(",").map((feature) => feature.trim()).filter(Boolean));
@@ -158,7 +166,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
         // Only the outer V2 loop retries; provider HTTP retries would multiply the global budget.
         maxRetries: 0,
         maxRetryDelayMs: request.maxRetryDelayMs,
-        transformHeaders: (headers) => mergeRemoteCompactionHeader(headers, turnState.value),
+        transformHeaders: (headers) => compactionHeaders(headers, model.headers, turnState.value),
         fetch: routedFetch,
         onPayload: async (payload, preparedModel) => {
           try {

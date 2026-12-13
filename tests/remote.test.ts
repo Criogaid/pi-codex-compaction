@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessage, type Model, type Provider, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { mergeRemoteCompactionHeader, requestRemoteCompaction } from "../src/remote.js";
+import { requestRemoteCompaction } from "../src/remote.js";
 import { TurnStateSlot } from "../src/turn-state.js";
 import { assertTrimmedOutput, mockFetch, testRegistry } from "./helpers.js";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "../src/protocol.js";
@@ -32,9 +32,15 @@ function request(modelRegistry: Awaited<ReturnType<typeof testRegistry>>) {
     signal: new AbortController().signal, turnState: new TurnStateSlot(), maxRetries: 2 };
 }
 
-test("merges the V2 beta feature without dropping existing features", () => {
-  assert.deepEqual(mergeRemoteCompactionHeader({ "X-Codex-Beta-Features": "feature_a,remote_compaction_v2" }),
-    { "x-codex-beta-features": "feature_a,remote_compaction_v2" });
+test("merges the V2 beta feature without dropping or duplicating existing features", async () => {
+  const registry = await testRegistry(provider, async () => ({
+    auth: { apiKey: "fixture-key", headers: { "X-Codex-Beta-Features": "feature_a,remote_compaction_v2" } },
+  }));
+  using _fetchScope = mockFetch(async (input, init) => {
+    assert.equal(new Request(input, init).headers.get("x-codex-beta-features"), "feature_a,remote_compaction_v2");
+    return response();
+  });
+  await requestRemoteCompaction(request(registry));
 });
 
 test("Pi resolves model headers, auth headers, scoped env, and the actual endpoint", async () => {
