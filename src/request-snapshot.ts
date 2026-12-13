@@ -7,6 +7,7 @@ import { convertToLlm, type BuildSystemPromptOptions, type ExtensionAPI, type To
 import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
 import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.js";
 import { isUserItem } from "./history-groups.js";
+import { hideClockTools } from "./persistent-clock.js";
 import { BLOCKED_IMAGE_TEXT, CodexCompactionProtocolError, type CompactionPayload, isObject, isObjectArray, type JsonObject } from "./protocol.js";
 import { contextUserItems, UNMATCHED_USER_ITEMS, userItemOrigins } from "./retention-input.js";
 
@@ -505,7 +506,7 @@ export function compactionRequest(
       { role: "user", content: transcriptEndBoundary(prefix.boundary), timestamp: 0 },
     ];
   }
-  const converted = convertToLlm(messages);
+  const converted = convertToLlm(hideClockTools(messages, () => inputs.tools));
   const llmMessages = declarations.blockImages ? withoutImages(converted) : converted;
   if (llmMessages.some((message) => message.role === "system")) return { context: { messages: llmMessages }, messages, providerRequest };
   return {

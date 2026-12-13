@@ -75,9 +75,13 @@ Codex 默认开启 reasoning effort override，受 provider 和模型支持约�
 
 扩展按响应 ID 关联完成的回复，用首个输出项的 ID 或工具调用 ID 定位历史边界。每次恢复已发送的开发者消息和工具声明，只在模式切换、任务开始、期限刷新或时间提醒到期时追加对应的内容。切换回普通模式时，追加撤销指令。完整压缩后在新窗口重新建立指令和基础等级。参见 [Codex 指令变化](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/context/world_state/persistent_mode.rs#L95-L210)、[WebSocket 续接条件](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/client.rs#L1863-L1894) 和 `pi-openai-ws/src/transport.ts:1330-1369`。
 
+[Codex 的上下文更新](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/world_state.rs#L60-L118)随历史保存。Pi 的 `context` 钩子修改消息列表后，会把历次系统更新合并到开头，见 `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/runner.js:101-105,1006-1041`。支持中途系统消息的模型上，扩展用 Pi 的 `getCurrentSystemMessage` 核对合并结果。仅当原对话逐条一致，且插入的自定义消息能用类型和时间戳与原消息区分时，才在替换检查点之前还原系统更新的位置。对话被裁剪或改写、合并结果不同或消息来源有歧义时保留 Pi 的结果。若较早执行的 `context_with_system` 钩子主动生成完全相同的合并结果并插入备注，Pi 没有标记区分这两种来源，扩展也会还原更新的位置。[回归测试](../../tests/persistent-history.test.ts)覆盖携带任务、指令变化、工具加载、模式切换及重载。增量续接只能证明发送的历史一致，服务端命中量需要另查用量。
+
 [Pi 适配指令与时间预算](../../src/persistent-instructions.ts) 取自 [Astra 模型目录的行为约定](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json#L87-L128)，保留任务跟进、验证、沟通和范围限制，省略 Codex 专用的审批和多代理接口。初始预算为 24 小时。同一任务满 12 小时后，首次采样从当时起再给 24 小时。跨过多个间隔只更新一次。每个新窗口首次采样附带当前 UTC 时间，后续采样距上一次提醒至少 1 秒才追加。参见 [采样顺序](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/turn.rs#L635-L660)、[提醒和刷新规则](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/time_reminder.rs#L239-L302)。
 
 [本地时钟](../../src/persistent-clock.ts) 通过 `additional_tools` 声明 [读取 UTC 时间](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/handlers/current_time.rs#L61-L86) 和 [可中断等待](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/handlers/sleep.rs#L26-L55)。Pi 在生成请求前确定可执行工具，扩展预先注册并隐藏普通函数声明。只有发给当前任务的 steering 可以打断等待。Pi 在工具循环结束后才投递 follow-up，因此不因它提前唤醒。输入钩子早于入队，后续扩展拦截的 steering 也可能唤醒等待。依据见 `node_modules/@earendil-works/pi-agent-core/dist/agent.js:303`、`node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js:184-202`、`node_modules/@earendil-works/pi-coding-agent/dist/core/agent-session.js:1363-1382,1612,1770-1785` 和 `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts:460-467,513-523`。
+
+[Codex 工具注册](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/spec_plan.rs#L1643-L1679)按模型能力和功能开关提供时钟。Pi 的本地工具按需启用。重载后 Pi 不再持有之前的隐藏列表，普通对话和无快照的 V2 都按原始声明匹配本地时钟及成对的移除记录。若其他扩展注册了同名工具，保留其声明。依据见 `node_modules/@earendil-works/pi-ai/dist/utils/transcript.js:40-49,105-124` 和 `node_modules/@earendil-works/pi-coding-agent/dist/core/agent-session.js:1110-1118,1363-1381`。
 
 #### 公开 Responses API
 

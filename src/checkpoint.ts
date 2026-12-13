@@ -1,7 +1,9 @@
 // Own the versioned checkpoint format, endpoint binding, exact Pi session projection, and request-time replay projection.
 // Normalize legacy fingerprints from their creation-time branch without rewriting session entries.
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
 import {
   buildSessionProjection,
   getLatestCompactionEntry,
@@ -287,6 +289,39 @@ export function createLayeredCheckpointDetails(
   });
   if (!details) throw new Error("Created an invalid layered checkpoint");
   return details;
+}
+
+// Pi folds all system updates into the head when a context hook inserts a note.
+// Restore their original positions only for a verifiable, insertion-only projection.
+export function restoreSystemUpdates(request: AgentMessage[], canonical: readonly AgentMessage[]): AgentMessage[] {
+  if (request[0]?.role !== "system" || canonical[0]?.role !== "system" ||
+      !canonical.some((message, index) => index > 0 && message.role === "system") ||
+      request.some((message, index) => index > 0 && message.role === "system")) return request;
+  // Section order affects the rendered prompt. An earlier context_with_system hook may have changed it.
+  if (JSON.stringify(getCurrentSystemMessage(canonical)) !== JSON.stringify(request[0])) return request;
+
+  const customSources = new Set<string>();
+  for (const message of canonical) if (message.role === "custom") customSources.add(provenance(message));
+  const restored: AgentMessage[] = [];
+  let source = 0;
+  let index = 1;
+  while (source < canonical.length || index < request.length) {
+    const original = canonical[source];
+    const next = request[index];
+    if (original?.role === "system") {
+      // Later hooks may edit their copy of a system message in place.
+      restored.push(structuredClone(original));
+      source++;
+      continue;
+    }
+    if (next?.role !== "custom" || customSources.has(provenance(next))) {
+      if (!isDeepStrictEqual(next, original)) return request;
+      source++;
+    }
+    restored.push(next);
+    index++;
+  }
+  return restored.length > canonical.length ? restored : request;
 }
 
 // The range counts conversation messages, but system deltas keep their original slots in the request.

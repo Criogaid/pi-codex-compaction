@@ -1,8 +1,64 @@
 import { addAbortListener } from "node:events";
-import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { declarationsEqual } from "@earendil-works/pi-ai";
+import { defineTool, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { isObject } from "./protocol.js";
 
 const MAX_SLEEP_DURATION_MS = 43_200_000;
+
+const CURRENT_TIME = {
+  name: "curr_time",
+  label: "Current time",
+  description: "Return the current time in UTC.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+};
+const SLEEP = {
+  name: "sleep",
+  label: "Sleep",
+  description: "Pause execution for a specified duration. Steering the current task interrupts the wait. Queued follow-up tasks wait until this one finishes. Returns the elapsed wall-clock time.",
+  parameters: {
+    type: "object",
+    properties: {
+      duration_ms: {
+        type: "integer", minimum: 1, maximum: MAX_SLEEP_DURATION_MS,
+        description: `How long to sleep in milliseconds. Must be between 1 and ${MAX_SLEEP_DURATION_MS}.`,
+      },
+    },
+    required: ["duration_ms"],
+    additionalProperties: false,
+  },
+};
+const CLOCK_TOOLS = new Map([CURRENT_TIME, SLEEP].map((tool) => [tool.name, tool]));
+
+// Pi hides active executors by name, but reloads lose that loadout. Match the persisted
+// declaration and its corresponding removal so a different tool with the same name survives.
+export function hideClockTools(messages: AgentMessage[], tools: () => readonly ToolInfo[]): AgentMessage[] {
+  let registered: readonly ToolInfo[] | undefined;
+  let projected: AgentMessage[] | undefined;
+  const hidden = new Set<string>();
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.role !== "system") continue;
+    const { toolsAdded, toolsRemoved } = message;
+    // Pi applies removals before additions, including replacements within a single update.
+    const removed = hidden.size ? toolsRemoved?.filter((tool) => !hidden.delete(tool.name)) : toolsRemoved;
+    const added = toolsAdded?.some((tool) => CLOCK_TOOLS.has(tool.name))
+      ? toolsAdded.filter((tool) => {
+        const clock = CLOCK_TOOLS.get(tool.name);
+        if (!clock || !declarationsEqual(tool, clock)) return true;
+        // Pi's live registry retains the original schema object, even for identical declarations.
+        const owner = (registered ??= tools()).find((entry) => entry.name === tool.name);
+        if (owner && owner.parameters !== clock.parameters) return true;
+        hidden.add(tool.name);
+        return false;
+      }) : toolsAdded;
+    if (added?.length === toolsAdded?.length && removed?.length === toolsRemoved?.length) continue;
+    projected ??= messages.slice();
+    const { toolsAdded: _added, toolsRemoved: _removed, ...rest } = message;
+    projected[i] = { ...rest, ...(added?.length ? { toolsAdded: added } : {}), ...(removed?.length ? { toolsRemoved: removed } : {}) };
+  }
+  return projected ?? messages;
+}
 
 export function utcTime(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(0, 19).replace("T", " ") + " UTC";
@@ -22,10 +78,7 @@ export function createClockTools(pi: ExtensionAPI) {
   });
 
   const currTime = defineTool({
-    name: "curr_time",
-    label: "Current time",
-    description: "Return the current time in UTC.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
+    ...CURRENT_TIME,
     exposure: "model-only",
     defaultActive: false,
     prepareLoadout() { return { hiddenDeclarations: [this.name] }; },
@@ -33,20 +86,7 @@ export function createClockTools(pi: ExtensionAPI) {
   });
 
   const sleep = defineTool({
-    name: "sleep",
-    label: "Sleep",
-    description: "Pause execution for a specified duration. Steering the current task interrupts the wait. Queued follow-up tasks wait until this one finishes. Returns the elapsed wall-clock time.",
-    parameters: {
-      type: "object",
-      properties: {
-        duration_ms: {
-          type: "integer", minimum: 1, maximum: MAX_SLEEP_DURATION_MS,
-          description: `How long to sleep in milliseconds. Must be between 1 and ${MAX_SLEEP_DURATION_MS}.`,
-        },
-      },
-      required: ["duration_ms"],
-      additionalProperties: false,
-    },
+    ...SLEEP,
     exposure: "model-only",
     defaultActive: false,
     prepareLoadout() { return { hiddenDeclarations: [this.name] }; },

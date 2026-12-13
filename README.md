@@ -83,6 +83,7 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 **Codex WebSocket 网关**　使用 `openai` 的 WebSocket 传输，且扩展识别到 `pi-openai-ws` 的等级标记时，会采用 Codex 的本地计时方式。
 
 - 如果从 `xhigh` 切到持续模式，请求开头仍可能显示 `xhigh`。扩展在历史末尾追加 `configuration_update`，把有效等级切到 `disabled`。关闭时同样追加更新，恢复 Pi 当前选中的等级。先前的指令、时间和等级变化保留在原处，便于 WebSocket 增量续接。
+- 其他扩展补入任务备注时，若原对话和合并后的系统内容都能核对，扩展会让项目说明和工具变更留在原来的轮次。重载扩展会断开原连接并关闭持续模式，下一轮可能需要完整发送历史。后续切换可以继续增量发送，实际缓存命中量可查看 Pi 用量记录里的 `cacheRead`。
 - 每个任务初始有 [24 小时预算](src/persistent-instructions.ts)。同一任务从开始或上次刷新算起满 12 小时，下一次请求模型时会把截止时间推至当时的 24 小时后。长任务可能跨天并增加费用。等待期间计时器只更新显示，不会主动发起推理。倒计时归零也不会强制中止正在运行的工具。
 - 扩展按需附上 UTC 时间提醒，并提供 `clock.curr_time` 和 `clock.sleep`。模型单次[等待](src/persistent-clock.ts)最多 12 小时。发送给当前任务的消息会打断等待，排到下一轮的消息不会。网关需要支持 `additional_tools` 中的命名空间工具和思考等级更新。若同名工具已被占用或受 Pi 工具限制，扩展会跳过相应的本地函数。
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getCurrentSystemMessage, getSystemMessageText, renderSystemMessageUpdate } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getSystemMessageText, PI_AI_VERSION, renderSystemMessageUpdate } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { parseCheckpointDetails } from "../src/checkpoint.js";
 import codexCompaction from "../src/index.js";
@@ -10,6 +10,12 @@ import { isolateAgentConfig, sessionFixture } from "./helpers.js";
 isolateAgentConfig();
 
 type Fixture = Awaited<ReturnType<typeof sessionFixture>>;
+
+// Pi AI 1.6 moved Codex instructions into the leading developer message.
+const [major, minor] = PI_AI_VERSION.split(".").map(Number);
+function usesInstructionsField(api: Fixture["model"]["api"]) {
+  return api === "openai-codex-responses" && major === 1 && minor < 6;
+}
 
 function inputItems(payload: JsonObject): JsonObject[] {
   assert.ok(isObjectArray(payload.input));
@@ -40,6 +46,37 @@ function isInstruction(item: JsonObject): boolean {
 function userItem(text: string): JsonObject {
   return { role: "user", content: [{ type: "input_text", text }] };
 }
+
+test("a context note never restores pruned history or overrides another extension's system projection", async (t) => {
+  const note = "Follow this note.";
+  const update = "Follow the updated instructions.";
+  const custom = "Use the request-specific head.";
+  const f = await sessionFixture({ extensions: [(pi) => {
+    pi.on("before_agent_start", (event) => {
+      if (event.messageType === "user" && event.prompt !== "First.") event.systemPromptOptions.sections.project = update;
+    });
+    pi.on("context", ({ messages }) => {
+      const last = messages.at(-1);
+      if (last?.role !== "user") return;
+      const kept = messages.length === 3 ? [last] : messages;
+      return { messages: [{ role: "custom", customType: "tasks", content: note, display: false, timestamp: 1 }, ...kept] };
+    });
+    pi.on("context_with_system", ({ messages }) => {
+      if (messages.some((message) => message.role === "assistant")) {
+        return { messages: [{ role: "system", content: custom, timestamp: messages[0].timestamp }, ...messages.slice(1)] };
+      }
+    });
+  }, codexCompaction] });
+  t.after(() => f.close());
+  await f.session.prompt("First.");
+  await f.session.prompt("Second.");
+  const pruned = inputItems(lastPayload(f));
+  assert.ok(pruned.every((item) => !hasUserText(item, "First.")));
+  assert.ok(typeof pruned[0].content === "string" && pruned[0].content.includes(update));
+  await f.session.prompt("Third.");
+  assert.deepEqual(inputItems(lastPayload(f)).filter(isInstruction), [{ role: "developer", content: custom }]);
+  assert.deepEqual(f.errors, []);
+});
 
 test("V2 keeps cancelling system section deltas around their user turn", async () => {
   const fixture = await sessionFixture({ extensions: [codexCompaction] });
@@ -117,7 +154,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const fixture = await sessionFixture({ api, extensions: [codexCompaction] });
     try {
       const opaque = await installCheckpoint(fixture);
-      const leadingPrompt = (payload: JsonObject) => api === "openai-codex-responses"
+      const leadingPrompt = (payload: JsonObject) => usesInstructionsField(api)
         ? payload.instructions : inputItems(payload)[0].content;
       const originalPrompt = leadingPrompt(lastPayload(fixture));
       assert.equal(typeof originalPrompt, "string");
@@ -208,7 +245,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const leaf = sessionManager.getLeafId();
     const persisted = getCurrentSystemMessage(sessionManager.buildSessionContext().messages);
     assert.ok(leaf && persisted && getSystemMessageText(persisted));
-    const empty = { instructions: api === "openai-codex-responses" ? "You are a helpful assistant." : undefined, input: [] };
+    const empty = { instructions: usesInstructionsField(api) ? "You are a helpful assistant." : undefined, input: [] };
     assert.deepEqual(systemLayout(lastPayload(fixture)), empty);
     fixture.session.setThinkingLevel("high");
     await compactInput(fixture);
@@ -340,7 +377,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       const forcedText = getSystemMessageText(head);
       const ordinary = lastPayload(fixture);
       const ordinarySystemItems = inputItems(ordinary).filter(isInstruction);
-      if (api === "openai-codex-responses") {
+      if (usesInstructionsField(api)) {
         assert.equal(ordinary.instructions, forcedText);
         assert.deepEqual(ordinarySystemItems, []);
       } else {
@@ -496,9 +533,9 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 
       const items = await compactInput(fixture);
       const delta = { role: "developer", content: renderSystemMessageUpdate(update) };
-      const forcedHead = api === "openai-responses" && forcedPrompt ? [{ role: "developer", content: forcedPrompt }] : [];
+      const forcedHead = !usesInstructionsField(api) && forcedPrompt ? [{ role: "developer", content: forcedPrompt }] : [];
       assert.deepEqual(inputItems(ordinary).filter(isInstruction), forcedHead);
-      if (api === "openai-codex-responses") {
+      if (usesInstructionsField(api)) {
         assert.equal(ordinary.instructions, forcedPrompt || "You are a helpful assistant.");
         assert.equal(lastPayload(fixture).instructions, ordinary.instructions);
       }
@@ -597,7 +634,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     const { delta, user } = appendSystemSuffix(fixture);
 
     const items = await compactInput(fixture);
-    if (api === "openai-codex-responses") {
+    if (usesInstructionsField(api)) {
       assert.equal(ordinary.instructions, force);
       assert.equal(lastPayload(fixture).instructions, ordinary.instructions);
     } else {
@@ -642,7 +679,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
 
     for (const payload of [next, v2]) {
       assert.deepEqual(noteItems(payload), [userItem(note.content)]);
-      if (api === "openai-codex-responses") {
+      if (usesInstructionsField(api)) {
         assert.equal(payload.instructions, force);
       } else {
         assert.deepEqual(inputItems(payload)[0], { role: "developer", content: force });
@@ -654,7 +691,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     assert.deepEqual(fixture.errors, []);
   });
 
-  test(`${api} V2 uses model B's ordinary prompt after a provider hook switches models`, async (t) => {
+  test(`${api} V2 preserves the unforced prefix when a provider hook switches models`, async (t) => {
     const force = "FORCE";
     const forcedTurn = `${warmup} Switch models after the context has been prepared.`;
     let switchModel = false;
@@ -683,6 +720,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     assert.equal(fixture.session.model?.id, fixture.models[1].id);
     assert.equal(lastPayload(fixture).model, fixture.model.id);
     assert.match(JSON.stringify(systemLayout(lastPayload(fixture))), /FORCE/);
+    const before = fixture.session.sessionManager.buildSessionContext().messages;
     const leaf = fixture.session.sessionManager.getLeafId();
     assert.ok(leaf);
     await compactInput(fixture);
@@ -691,7 +729,16 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     assert.equal(v2.model, fixture.models[1].id);
     assert.equal(next.model, fixture.models[1].id);
     assert.doesNotMatch(JSON.stringify(systemLayout(v2)), /FORCE/);
-    assert.deepEqual(systemLayout(v2), systemLayout(next));
+    const expected = systemLayout(v2);
+    // Pi adds the new model section only when preparing the next user turn.
+    if (getCurrentSystemMessage(before)?.sections?.model) {
+      const delta = fixture.session.sessionManager.buildSessionContext().messages[before.length];
+      assert.ok(delta?.role === "system");
+      assert.deepEqual(Object.keys(delta.sections ?? {}), ["model"]);
+      assert.ok(delta.sections?.model?.includes(fixture.models[1].id));
+      expected.input.push({ role: "developer", content: renderSystemMessageUpdate(delta) });
+    }
+    assert.deepEqual(systemLayout(next), expected);
     assert.deepEqual(fixture.errors, []);
   });
 

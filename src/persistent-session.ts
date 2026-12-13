@@ -1,5 +1,4 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent } from "@earendil-works/pi-coding-agent";
 import type { CodexCheckpointDetails } from "./checkpoint.js";
@@ -96,11 +95,6 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
       reset();
       if (notify) ctx.ui.notify("Persistent reasoning off because the request transport changed.", "info");
     },
-    // Once inactive, Pi stops hiding past declarations of our local executors.
-    // Keep them out of the plain function list; the Codex history owns the namespace.
-    projectTools(messages: AgentMessage[]) {
-      return clocks ? hideClockTools(messages, clocks) : messages;
-    },
     afterCompaction(details: CodexCheckpointDetails | undefined, ctx: ExtensionContext) {
       if (!active) return;
       if (!active.enabled && details?.version === 1) {
@@ -121,17 +115,6 @@ export function registerPersistentCommand(pi: ExtensionAPI) {
 }
 
 type PersistentRoute = { protocol: "responses" } | { protocol: "detect" | "codex"; readonly clocks: readonly ClockTool[] };
-
-function hideClockTools(messages: AgentMessage[], clocks: readonly ClockTool[]): AgentMessage[] {
-  const visible = (tool: { name: string }) => !clocks.some((clock) => clock.name === tool.name);
-  return messages.map((message) => {
-    if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved)) return message;
-    const { toolsAdded, toolsRemoved, ...rest } = message;
-    const added = toolsAdded?.filter(visible);
-    const removed = toolsRemoved?.filter(visible);
-    return { ...rest, ...(added?.length ? { toolsAdded: added } : {}), ...(removed?.length ? { toolsRemoved: removed } : {}) };
-  });
-}
 
 class PersistentSession {
   private readonly sessionId: string;

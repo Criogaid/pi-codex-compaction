@@ -37,8 +37,10 @@ import {
   projectCheckpointTranscript,
   prepareCheckpointLayer,
   resolveLatestCheckpoint,
+  restoreSystemUpdates,
 } from "./checkpoint.js";
 import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.js";
+import { hideClockTools } from "./persistent-clock.js";
 import { registerPersistentCommand } from "./persistent-session.js";
 import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.js";
 import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.js";
@@ -608,24 +610,30 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     let messages: AgentMessage[] | undefined;
     let canonical: AgentMessage[] | undefined;
     const getCanonical = () => canonical ??= canonicalMessages(ctx.sessionManager.getBranch());
+    const target = capableModel(ctx.model);
+    const compat = target?.model.compat;
+    const request = compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages &&
+      event.messages.some((message) => message.role === "custom")
+      ? restoreSystemUpdates(event.messages, getCanonical()) : event.messages;
     const checkpoint = activeCheckpoint(ctx);
     if (checkpoint && await compatibleIdentity(checkpoint, ctx)) {
-      messages = projectCheckpointTranscript(event.messages, getCanonical(), checkpoint);
+      messages = projectCheckpointTranscript(request, getCanonical(), checkpoint);
       if (!messages) {
         snapshots.discardSnapshots();
         warnOnce(ctx, `${checkpoint.checkpointId}:projection`,
           "The active Codex checkpoint no longer matches this request's retained messages, so its opaque history is not replayed.");
       }
     }
-    const projected = persistent.projectTools(messages ?? event.messages);
+    const transcript = messages ?? request;
     snapshots.recordProjectedRequest(
       ctx.sessionManager.getSessionId(),
-      capableModel(ctx.model),
+      target,
       getCanonical,
       () => activeCheckpoint(ctx),
-      projected,
+      transcript,
       messages !== undefined,
     );
+    const projected = hideClockTools(transcript, () => pi.getAllTools());
     return projected === event.messages ? undefined : { messages: projected };
   });
 

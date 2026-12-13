@@ -56,6 +56,128 @@ test("Codex preserves each sampled prefix when enabling, continuing and restorin
   assert.deepEqual(f.errors, []);
 });
 
+// With an unchanged Pi level the WebSocket adapter pins it and emits no per-output changes.
+function pinnedLow(payload: Parameters<typeof codexWebSocketPayload>[0]) {
+  return codexWebSocketPayload({
+    ...payload, reasoning: { effort: "low" }, input: payload.input.filter((item) => item.type !== "configuration_update"),
+  });
+}
+
+test("re-enabling after reload preserves the ordinary prefix without exposing historical clock executors", async (t) => {
+  const f = await sessionFixture({
+    settings: websocket.settings, serializePayload: pinnedLow, models: (base) => [astraModel(base)],
+    extensions: [codexCompaction, (pi) => {
+      pi.registerTool({ name: "sleep", label: "Sleep", description: "Another extension's tool.",
+        parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });
+    }],
+  });
+  t.after(() => f.close());
+  await f.session.prompt("Start.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Keep working.");
+  await f.session.reload();
+  await f.session.prompt("After reload.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Continue.");
+  const [ordinary, enabled] = f.requests.slice(-2).map(({ payload }) => input(payload));
+  assert.deepEqual(enabled.slice(0, ordinary.length), ordinary);
+  assert.doesNotMatch(JSON.stringify(ordinary), /curr_time|<persistent_mode>/);
+  assert.match(JSON.stringify(ordinary), /Another extension's tool/);
+  assert.deepEqual(updates(enabled.slice(ordinary.length)), ["disabled"]);
+  assert.deepEqual(f.errors, []);
+});
+
+test("a registered clock from another extension stays visible even with the same declaration", async (t) => {
+  const f = await sessionFixture({
+    extensions: [(pi) => {
+      pi.registerTool({ name: "curr_time", label: "Read time", description: "Return the current time in UTC.",
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        execute: async () => ({ content: [], details: {} }) });
+    }, codexCompaction],
+    settings: websocket.settings, serializePayload: pinnedLow, models: (base) => [astraModel(base)],
+  });
+  t.after(() => f.close());
+  await f.session.prompt("First.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Second.");
+  const [first, second] = f.requests.map(({ payload }) => input(payload));
+  assert.ok(first.some((item) => item.type === "additional_tools" && isObjectArray(item.tools) &&
+    item.tools.some((tool) => tool.name === "curr_time")));
+  assert.deepEqual(second.slice(0, first.length), first);
+  assert.deepEqual(f.errors, []);
+});
+
+test("V2 after reload keeps local clock functions out of the transcript without a chat snapshot", async (t) => {
+  let compacting = false;
+  const f = await sessionFixture({
+    extensions: [codexCompaction], models: (base) => [astraModel(base)], settings: websocket.settings,
+    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
+  });
+  t.after(() => f.close());
+  await f.session.prompt("Start. ".repeat(100));
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Do more. ".repeat(100));
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Finish. ".repeat(100));
+  await f.session.reload();
+  compacting = true;
+  await f.session.compact();
+  const v2 = f.requests.at(-1)?.payload;
+  assert.ok(v2);
+  assert.deepEqual(input(v2).at(-1), { type: "compaction_trigger" });
+  assert.doesNotMatch(JSON.stringify(v2), /curr_time|duration_ms/);
+  assert.deepEqual(f.errors, []);
+});
+
+test("Codex keeps a checkpoint and carried tasks in the prefix across tool, instruction and persistent changes", async (t) => {
+  const task = "Resume the carried task.";
+  const saved = "Keep the saved task too.";
+  const update = "Follow the updated project instructions.";
+  let compacting = false;
+  const f = await sessionFixture({
+    ...websocket, models: (base) => [astraModel(base)],
+    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
+    extensions: [codexCompaction, (pi) => {
+      pi.on("context", ({ messages }) => {
+        const summary = messages.findIndex((message) => message.role === "compactionSummary");
+        if (summary < 0) return;
+        messages.splice(summary + 1, 0, { role: "custom", customType: "tasks", content: task, display: false, timestamp: 1 });
+        return { messages };
+      });
+      pi.on("before_agent_start", (event) => {
+        if (!("prompt" in event) || event.prompt !== "Continue.") return;
+        event.systemPromptOptions.sections.project = update;
+        pi.registerTool({ name: "late_read", label: "Read", description: "Read the project.",
+          parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });
+        pi.setActiveTools([...new Set([...pi.getActiveTools(), "late_read"])]);
+      });
+    }],
+  });
+  t.after(() => f.close());
+  for (let i = 0; i < 3; i++) await f.session.prompt(`Task ${i}. ${"Keep the project constraints. ".repeat(80)}`);
+  compacting = true;
+  await f.session.compact();
+  compacting = false;
+  await f.session.sendCustomMessage({ customType: "tasks", content: saved, display: false }, { triggerTurn: false });
+  await f.session.prompt("Start.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Continue.");
+  await f.session.prompt("/persistent");
+  await f.session.prompt("Finish.");
+  const [first, enabled, disabled] = f.requests.slice(-3).map(({ payload }) => input(payload));
+  assert.ok(first.some((item) => item.type === "compaction"));
+  assert.ok(first.some((item) => JSON.stringify(item.content)?.includes(task)));
+  assert.ok(first.some((item) => JSON.stringify(item.content)?.includes(saved)));
+  assert.deepEqual(enabled.slice(0, first.length), first);
+  assert.deepEqual(disabled.slice(0, enabled.length), enabled);
+  const changes = enabled.slice(first.length);
+  assert.ok(changes.some((item) => item.type === "additional_tools" && JSON.stringify(item.tools).includes("late_read")));
+  assert.ok(changes.some((item) => item.role === "developer" && JSON.stringify(item.content)?.includes(update)));
+  assert.deepEqual(updates(changes), ["disabled"]);
+  assert.deepEqual(updates(disabled.slice(enabled.length)), ["low"]);
+  assert.deepEqual(f.errors, []);
+});
+
 test("Codex reminds before sampling and refreshes only at the first request after each half day", async (t) => {
   const elapsed = [500, 500, 12 * hour - 1001, 1, 25 * hour, 1000];
   let step = 0;
@@ -110,11 +232,7 @@ test("a pinned WebSocket prefix survives streamed-only outputs and returns to Pi
   const fixture = await sessionFixture({
     ...websocket, extensions: [codexCompaction], models: (base) => [astraModel(base)],
     settings: { ...websocket.settings, compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 1 } },
-    // The WebSocket adapter pins the initial effort and sends only changes. Pi's
-    // selected level stays low throughout, so its own transcript has no changes.
-    serializePayload: (payload) => compacting ? payload : codexWebSocketPayload({
-      ...payload, reasoning: { effort: "low" }, input: payload.input.filter((item) => item.type !== "configuration_update"),
-    }),
+    serializePayload: (payload) => compacting ? payload : pinnedLow(payload),
     respond() {
       if (compacting) return;
       const events = textEvents(++number, "done");
