@@ -67,12 +67,25 @@ Codex 默认开启 reasoning effort override，受 provider 和模型支持约�
 
 ### 持续推理
 
-`/persistent` 仅支持 `openai-responses` 的 `gpt-6.3-astra`。普通请求和 V2 在检查点展开后使用相同的处理规则，移除历史中的固定等级设置，不生成续期项。Pi 仍负责用户选择的等级和文字摘要。
+`/persistent` 仅支持 `openai-responses` 的 `gpt-6.3-astra`。Pi 仍管理用户选择的等级和文字摘要。普通对话与 V2 在检查点展开后投影同一份持续模式历史。V2 使用压缩开始时捕获的记录，重试不读时钟。
 
-- 使用 `openai` 的 WebSocket 传输且普通请求包含 `pi-openai-ws` 的已处理等级标记时，按 Codex 的 [等级映射](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) 发送 `reasoning.effort: "disabled"`。客户端按[模型目录](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json)给本轮分配 24 小时，在开发者消息里注明 UTC 截止时间，并通过[命名空间函数](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/handlers/current_time.rs#L61-L86)读取本地时钟。扩展使用面向 Pi 的任务指令，省略 Codex 专用的审批、多代理及 12 小时刷新机制。Pi 在生成请求前确定可执行工具，故先注册本地工具，借助 `prepareLoadout` 隐藏普通声明，仅向 Codex 声明 `clock.curr_time`。若工具被限制或名称已占用，保留截止时间，省略本地函数。依据见 `node_modules/@earendil-works/pi-agent-core/dist/agent.js:303`、`node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts:460-467,513-523`。`pi-openai-ws/src/transport.ts:248-255` 写入可枚举标记，独立思考等级扩展的同名标记不可枚举。V2 的 SSE 请求沿用普通对话已经识别的协议，尚未识别时手动压缩沿用普通思考等级设置。
-- [公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning) 使用 `reasoning.experimental.persistent.deadline` 和托管 `clock` 工具，省略固定的 `reasoning.effort`。
+#### Codex WebSocket
+
+使用 `openai` 的 WebSocket 传输且普通请求带有 `pi-openai-ws/src/transport.ts:248-255` 的可枚举标记时，沿用已固定的基础等级。中途开启或关闭时，[追加有效等级变化](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/tests/suite/reasoning_effort_override.rs#L688-L749)，持续模式的 [等级映射](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37) 为 `disabled`。首次采样就开启时，基础等级为 `disabled`。独立思考等级扩展的同名标记不可枚举。识别前的手动 V2 沿用普通等级设置。若在 WebSocket 与 SSE 间切换，扩展在下一次请求前清除原通道的模式和历史。
+
+扩展按响应 ID 关联完成的回复，用首个输出项的 ID 或工具调用 ID 定位历史边界。每次恢复已发送的开发者消息和工具声明，只在模式切换、任务开始、期限刷新或时间提醒到期时追加对应的内容。切换回普通模式时，追加撤销指令。完整压缩后在新窗口重新建立指令和基础等级。参见 [Codex 指令变化](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/context/world_state/persistent_mode.rs#L95-L210)、[WebSocket 续接条件](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/client.rs#L1863-L1894) 和 `pi-openai-ws/src/transport.ts:1330-1369`。
+
+[Pi 适配指令与时间预算](../../src/persistent-instructions.ts) 取自 [Astra 模型目录的行为约定](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json#L87-L128)，保留任务跟进、验证、沟通和范围限制，省略 Codex 专用的审批和多代理接口。初始预算为 24 小时。同一任务满 12 小时后，首次采样从当时起再给 24 小时。跨过多个间隔只更新一次。每个新窗口首次采样附带当前 UTC 时间，后续采样距上一次提醒至少 1 秒才追加。参见 [采样顺序](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/turn.rs#L635-L660)、[提醒和刷新规则](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/time_reminder.rs#L239-L302)。
+
+[本地时钟](../../src/persistent-clock.ts) 通过 `additional_tools` 声明 [读取 UTC 时间](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/handlers/current_time.rs#L61-L86) 和 [可中断等待](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/tools/handlers/sleep.rs#L26-L55)。Pi 在生成请求前确定可执行工具，扩展预先注册并隐藏普通函数声明。只有发给当前任务的 steering 可以打断等待。Pi 在工具循环结束后才投递 follow-up，因此不因它提前唤醒。输入钩子早于入队，后续扩展拦截的 steering 也可能唤醒等待。依据见 `node_modules/@earendil-works/pi-agent-core/dist/agent.js:303`、`node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js:184-202`、`node_modules/@earendil-works/pi-coding-agent/dist/core/agent-session.js:1363-1382,1612,1770-1785` 和 `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts:460-467,513-523`。
+
+#### 公开 Responses API
+
+[公开协议](https://developers.openai.com/api/docs/guides/persistent-reasoning) 使用 `reasoning.experimental.persistent.deadline` 和托管 `clock` 工具，省略固定等级与历史中的等级更新，不发起续期。
 
 Pi 以 `store: false` 发送请求，常规历史只序列化推理、消息及本地工具调用。扩展用 `provider_stream_event` 接收原始输出，在 `message_end` 按响应 ID 确认归属。后续请求通过唯一且连续的输出 ID 或工具调用 ID 定位原位置，补回截止时间、时间提醒及托管时钟调用和结果。若其他扩展删除或重排了定位所需的条目，扩展跳过这一组。完整 V2 检查点接管已压缩历史，文字摘要只保留仍在会话中的记录。依据见 `node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js:256-265`、`node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js:227-307,486-491,531-533`、`node_modules/@earendil-works/pi-coding-agent/dist/core/sdk.js:240-251`。
+
+#### Pi 集成与验证
 
 Pi 的流式缓存预热复用原请求回调。持续推理请求进行中，扩展通过 `cache_warming_decision` 阻止重复发送。依据见 `node_modules/@earendil-works/pi-coding-agent/dist/core/cache-warmer.js:203-245`。离线验证覆盖两次工具调用间的压缩、重试、超长输出及状态栏计时。服务端是否识别该协议、接受 V2 与持续模式的组合并保留原截止时间，需要在实际网关验证。
 

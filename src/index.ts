@@ -526,7 +526,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       const supported = capableModel(ctx.model);
       // Capture before the awaits below: a model switch while settings load replaces the turn's slot.
       const compactionTurnState = turnState.compactionSlot(sessionId, supported);
-      const timedRequest = persistent.current?.compactionRequest(ctx);
+      const timedRequest = persistent.forRequest(ctx)?.compactionRequest();
       if (!owned()) return { cancel: true };
       const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
       let configuration: CompactionConfiguration;
@@ -593,11 +593,11 @@ export default function codexCompaction(pi: ExtensionAPI): void {
 
   // A streaming cache refresh reuses the real request's callbacks and could start another 24-hour task.
   pi.on("cache_warming_decision", () => {
-    if (persistent.current?.requesting) return { action: "stop" };
+    if (persistent.current?.enabled && persistent.current.requesting) return { action: "stop" };
   });
 
   pi.on("context", (_event, ctx) => {
-    persistent.current?.beginRequest(ctx);
+    persistent.forRequest(ctx)?.beginRequest();
     turnState.beginRequest(ctx.sessionManager.getSessionId(), capableModel(ctx.model));
     snapshots.recordContext(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => canonicalMessages(ctx.sessionManager.getBranch()));
   });
@@ -617,15 +617,16 @@ export default function codexCompaction(pi: ExtensionAPI): void {
           "The active Codex checkpoint no longer matches this request's retained messages, so its opaque history is not replayed.");
       }
     }
+    const projected = persistent.projectTools(messages ?? event.messages);
     snapshots.recordProjectedRequest(
       ctx.sessionManager.getSessionId(),
       capableModel(ctx.model),
       getCanonical,
       () => activeCheckpoint(ctx),
-      messages ?? event.messages,
+      projected,
       messages !== undefined,
     );
-    return messages ? { messages } : undefined;
+    return projected === event.messages ? undefined : { messages: projected };
   });
 
   pi.on("before_provider_request", async (event, ctx) => {

@@ -51,6 +51,11 @@ export function astraModel(base: Model<Api>): Model<Api> {
   return { ...midConversationEffortModel(base), id: "gpt-6.3-astra" };
 }
 
+// pi-openai-ws adds this enumerable marker before invoking the payload hook.
+export function codexWebSocketPayload(payload: CompactionPayload): CompactionPayload {
+  return { ...payload, [Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten")]: true };
+}
+
 // Overlapping overrides in one process must be disposed in reverse order.
 export function mockFetch(fetch: typeof globalThis.fetch): Disposable {
   const original = globalThis.fetch;

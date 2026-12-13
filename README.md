@@ -74,16 +74,21 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 
 ## 持续模式
 
-使用 `openai-responses` 的 `gpt-6.3-astra` 时，输入 `/persistent` 开启，再输入一次关闭。命令本身不发起推理。开关只对当前会话有效，切换模型或服务商、重载扩展、重新打开会话后默认关闭。它与 `/codex-compaction` 菜单里的思考等级更新开关相互独立。
+使用 `openai-responses` 的 `gpt-6.3-astra` 时，输入 `/persistent` 开启，再输入一次关闭。命令本身不发起推理。开关只对当前会话有效，切换模型或服务商、重载扩展、重新打开会话后默认关闭。切换 WebSocket 与 SSE 时，扩展在下一次请求前关闭持续模式。它与 `/codex-compaction` 菜单里的思考等级更新开关相互独立。
 
 开启时，Pi 原生页脚里的思考等级会换成 `Persistent`。任务开始计时后，页脚显示类似 `(openai) gpt-6.3-astra • Persistent · 23h 42m remaining`。如果使用自定义页脚或 RPC，扩展通过状态栏接口发送提示。任务结束或中断后倒计时消失，开关仍然有效。关闭后恢复显示 Pi 当前的等级。关闭只影响后续请求，要中断正在进行的任务请用 Pi 的停止操作。
 
-普通请求和 V2 压缩沿用同一种协议。扩展保留 Pi 的思考等级设置，发送持续推理请求时移除历史中的固定等级更新。
+扩展保留 Pi 的思考等级设置。普通请求和 V2 压缩按网关使用的协议处理持续模式。
 
-- **Codex WebSocket 网关**　使用 `openai` 的 WebSocket 传输时，扩展根据 `pi-openai-ws` 写入的思考等级标记识别 Codex 请求。请求将 `reasoning.effort` 设为 `disabled`，由客户端提供本轮截止时间和本地函数 `clock.curr_time`。网关需要接受 `disabled` 和命名空间工具。24 小时是给模型的本地时间预算，客户端不会在倒计时归零时强制终止任务。
-- **[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)**　扩展省略 `reasoning.effort`，使用托管的 `clock` 工具和 `24h` 期限。倒计时以服务端返回的截止时间为准，若服务端没有报告期限，扩展会提示。文字回退若丢掉当前截止时间，扩展会关闭持续模式，避免为同一任务重新申请 24 小时。
+**Codex WebSocket 网关**　使用 `openai` 的 WebSocket 传输，且扩展识别到 `pi-openai-ws` 的等级标记时，会采用 Codex 的本地计时方式。
 
-工具调用、重试和本轮压缩沿用原期限，等待工具也会消耗时间预算。扩展不自动续期，持续推理请求进行时会暂停缓存预热。模型可以提前结束，费用可能增加，客户端或网关也可能先超时。`openai-codex-responses` 不支持此开关。
+- 如果从 `xhigh` 切到持续模式，请求开头仍可能显示 `xhigh`。扩展在历史末尾追加 `configuration_update`，把有效等级切到 `disabled`。关闭时同样追加更新，恢复 Pi 当前选中的等级。先前的指令、时间和等级变化保留在原处，便于 WebSocket 增量续接。
+- 每个任务初始有 [24 小时预算](src/persistent-instructions.ts)。同一任务从开始或上次刷新算起满 12 小时，下一次请求模型时会把截止时间推至当时的 24 小时后。长任务可能跨天并增加费用。等待期间计时器只更新显示，不会主动发起推理。倒计时归零也不会强制中止正在运行的工具。
+- 扩展按需附上 UTC 时间提醒，并提供 `clock.curr_time` 和 `clock.sleep`。模型单次[等待](src/persistent-clock.ts)最多 12 小时。发送给当前任务的消息会打断等待，排到下一轮的消息不会。网关需要支持 `additional_tools` 中的命名空间工具和思考等级更新。若同名工具已被占用或受 Pi 工具限制，扩展会跳过相应的本地函数。
+
+**[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)**　扩展省略固定思考等级，使用托管的 `clock` 工具和 `24h` 期限。倒计时以服务端返回的截止时间为准，扩展不向服务端申请续期。若服务端没有报告期限，扩展会提示。文字回退若丢掉当前截止时间，扩展会关闭持续模式，避免为同一任务重新申请 24 小时。
+
+两条路径都会在持续推理请求进行时暂停缓存预热。模型可以提前结束，客户端或网关也可能先超时。`openai-codex-responses` 不支持此开关。
 
 ## 配置
 

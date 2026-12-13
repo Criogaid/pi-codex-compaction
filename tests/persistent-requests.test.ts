@@ -6,7 +6,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
 import { isObject, isObjectArray, type JsonObject } from "../src/protocol.js";
-import { astraModel, isolateAgentConfig, isCompactionRequest, sessionFixture, sseResponse } from "./helpers.js";
+import { astraModel, codexWebSocketPayload, isolateAgentConfig, isCompactionRequest, sessionFixture, sseResponse } from "./helpers.js";
 
 const settings = join(isolateAgentConfig(), COMPACTION_SETTINGS_RELATIVE_PATH);
 mkdirSync(dirname(settings), { recursive: true });
@@ -266,7 +266,7 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
     extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached", compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 } },
     // pi-openai-ws marks its pinned effort before the ordinary payload hook. V2 always uses SSE.
-    serializePayload: (payload) => ({ ...payload, [Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten")]: true }),
+    serializePayload: codexWebSocketPayload,
     respond(request) {
       if (isCompactionRequest(request)) {
         t.mock.timers.tick(5 * minute);
@@ -297,13 +297,19 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
   await fixture.session.prompt("/persistent");
   await fixture.session.prompt("Check the current time.");
   assert.deepEqual(fixture.requests.map(isCompactionRequest), [false, false, false, true, false]);
-  for (const { payload } of fixture.requests.slice(2)) {
-    assert.deepEqual(payload.reasoning, { effort: "disabled", summary: "auto" });
-    assert.ok(isObjectArray(payload.input) && isObjectArray(payload.tools));
-    assert.ok(!payload.tools.some((item) => item.type === "clock"));
-    assert.ok(payload.tools.some((item) => item.type === "namespace" && item.name === "clock" &&
-      isObjectArray(item.tools) && item.tools.some((tool) => tool.name === "curr_time" && tool.type === "function")));
-    assert.ok(!payload.input.some((item) => item.type === "configuration_update"));
+  for (const [index, { payload }] of fixture.requests.slice(2).entries()) {
+    assert.ok(isObjectArray(payload.input));
+    const updates = payload.input.filter((item) => item.type === "configuration_update");
+    const effective = updates.at(-1)?.reasoning ?? payload.reasoning;
+    assert.ok(isObject(effective));
+    assert.equal(effective.effort, "disabled");
+    assert.deepEqual(payload.reasoning, { effort: index === 2 ? "disabled" : "low", summary: "auto" });
+    assert.ok(!isObjectArray(payload.tools) || !payload.tools.some((tool) => tool.type === "clock"));
+    const clocks = payload.input.flatMap((item) => item.type === "additional_tools" && isObjectArray(item.tools)
+      ? item.tools.filter((tool) => tool.type === "namespace" && tool.name === "clock") : []);
+    assert.equal(clocks.length, 1);
+    assert.ok(isObjectArray(clocks[0].tools));
+    assert.deepEqual(clocks[0].tools.map((tool) => tool.name), ["curr_time", "sleep"]);
     assert.match(JSON.stringify(payload.input), /2026-12-11 12:00:00 UTC/);
     const checkpoint = payload.input.findIndex((item) => item.type === "compaction");
     assert.ok(payload.input.findIndex((item) => item.role === "developer" && JSON.stringify(item).includes("task deadline")) > checkpoint);
@@ -321,9 +327,12 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
   await fixture.session.prompt("Continue normally.");
   const restored = fixture.requests.at(-1)?.payload;
   assert.ok(restored && isObject(restored.reasoning));
-  assert.notEqual(restored.reasoning.effort, "disabled");
+  assert.ok(isObjectArray(restored.input));
+  const restoration = restored.input.at(-1);
+  assert.equal(restoration?.type, "configuration_update");
+  assert.deepEqual(restoration?.reasoning, { effort: "low" });
   assert.doesNotMatch(JSON.stringify(restored.tools ?? []), /curr_time/);
-  assert.doesNotMatch(JSON.stringify(restored.input), /task deadline/);
+  assert.match(JSON.stringify(restored.input), /previous reasoning budget and deadline no longer apply/i);
   assert.deepEqual(fixture.errors, []);
 });
 
