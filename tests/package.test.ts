@@ -68,6 +68,7 @@ test("Pi discovers and loads the source entrypoint declared by the package manif
   assert.equal(loaded.extensions.length, 1);
   const extension = loaded.extensions[0];
   assert.ok(extension.commands.has("codex-compaction"));
+  assert.ok(extension.commands.has("persistent"));
   for (const event of ["context", "context_with_system", "before_provider_request", "session_before_compact", "session_shutdown"]) {
     assert.ok(extension.handlers.has(event), `Entrypoint must register ${event}`);
   }

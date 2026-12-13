@@ -4,7 +4,7 @@ import type { Api, Context, Model, ProviderHeaders, ThinkingBudgets, Usage } fro
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel, type ProviderIdentity } from "./capability.js";
 import { trimToolOutputsToContextWindow } from "./context-window.js";
-import { applyCodexEffortUpdates } from "./effort-updates.js";
+import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.js";
 import { estimateImages, type ImageEstimates } from "./image-budget.js";
 import { contextUserItems, type UserItemOrigin } from "./retention-input.js";
 import { CodexCompactionProtocolError, type CompactionPayload, createCompactionCollector, isObject, isObjectArray, type JsonObject, normalizeCompactionEvent, prepareRemoteCompactionPayload, withoutInputImages } from "./protocol.js";
@@ -42,8 +42,8 @@ export interface RemoteCompactionRequest {
   thinkingBudgets?: ThinkingBudgets;
   /** Apply the current Pi image policy to both fresh input and replayed opaque checkpoint history. */
   blockImages?: boolean;
-  /** Send Codex's sparse reasoning-effort updates; V2 bypasses the request hook that rewrites ordinary requests. */
-  reasoningEffortUpdates: boolean;
+  /** V2 bypasses the ordinary payload hook and uses the mode captured at compaction start. */
+  reasoningMode: ReasoningMode;
   /** Additional whole-request attempts allowed for this compaction. */
   maxRetries: number;
   maxRetryDelayMs?: number;
@@ -116,7 +116,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
   let identity: ProviderIdentity | undefined;
   const baseFetch = globalThis.fetch;
   // The stored body stays Pi's serialization: the rewrite marks its own result, but a copy would be rewritten again.
-  const wire = (body: CompactionPayload) => request.reasoningEffortUpdates ? applyCodexEffortUpdates(body, model.api) : body;
+  const wire = (body: CompactionPayload) => applyRequestReasoning(body, model.api, request.reasoningMode);
   for (let retry = 0; ; retry++) {
     request.signal.throwIfAborted();
     const attempt = new CompactionAttempt(model.api);

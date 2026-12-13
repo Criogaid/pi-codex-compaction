@@ -65,6 +65,14 @@ Pi 在 context hook 之后应用隐藏工具投影，未公开可见性修订号
 
 Codex 默认开启 reasoning effort override，受 provider 和模型支持约束。压缩可以复用已有 pin，模型目录撤销对该 effort 的支持时跳过它，失败不改变 live pin。请求副本会过滤不支持的 `configuration_update`，支持时合并相邻更新并保留最后一项。Pi 按当前 thinking level 与匹配快照构造请求。[默认配置][token-budget-feature]、[支持条件][effort-support]、[压缩读取 pin][effort]、[请求副本处理][client-request]。
 
+### 持续推理
+
+`/persistent` 采用 [OpenAI 公开 Responses API 的持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)，仅支持 `openai-responses` 的 `gpt-6.3-astra`。普通请求和 V2 在检查点展开后使用相同的处理规则。扩展发送 `reasoning.experimental.persistent.deadline` 和托管 `clock` 工具，省略固定的 `reasoning.effort` 与历史中的固定等级设置，不生成续期项。Pi 仍负责用户选择的等级和文字摘要。
+
+Pi 以 `store: false` 发送请求，常规历史只序列化推理、消息及本地工具调用。扩展用 `provider_stream_event` 接收原始输出，在 `message_end` 按响应 ID 确认归属。后续请求通过唯一且连续的输出 ID 或工具调用 ID 定位原位置，补回截止时间、时间提醒及托管时钟调用和结果。若其他扩展删除或重排了定位所需的条目，扩展跳过这一组。完整 V2 检查点接管已压缩历史，文字摘要只保留仍在会话中的记录。依据见 `node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js:256-265`、`node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js:227-307,486-491,531-533`、`node_modules/@earendil-works/pi-coding-agent/dist/core/sdk.js:240-251`。
+
+Pi 的流式缓存预热复用原请求回调。持续推理请求进行中，扩展通过 `cache_warming_decision` 阻止重复发送。依据见 `node_modules/@earendil-works/pi-coding-agent/dist/core/cache-warmer.js:203-245`。离线验证覆盖两次工具调用间的压缩、重试、超长输出及状态栏计时。服务端是否识别该协议、接受 V2 与持续模式的组合并保留原截止时间，需要在实际网关验证。
+
 ## 3. 历史裁剪和保留算法的对应范围
 
 Codex 在投影历史、附加已执行工具调用和追加 trigger 之前，仅估算基础指令和历史。从尾部连续工具输出开始，函数与自定义工具输出替换为固定文案，工具搜索输出清空 `tools`，遇到独立非输出项或受保留策略保护的项停止。Pi 在序列化及检查点重放后以历史段执行相同方向的裁剪，再将已识别的请求级尾部原样接回，例如 Pi 本次附加的 `configuration_update`，最后追加 trigger。历史里的同类更新仍属于历史。Codex 默认有效窗口比例为 95%，可由模型调整，Pi 固定取准备请求的模型窗口的 95%。[上游请求顺序][attempt]、[裁剪算法][trim]、[窗口默认值][window-default]、[模型窗口计算][window]、[remote.ts](../../src/remote.ts)。

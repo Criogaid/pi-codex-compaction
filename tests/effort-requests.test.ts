@@ -253,7 +253,7 @@ for (const requestKind of ["chat", "V2"] as const) {
         session.setThinkingLevel(level);
         if (requestKind === "V2") {
           await requestRemoteCompaction({
-            modelRegistry: registry, model: fixture.model, reasoning: level, reasoningEffortUpdates: true,
+            modelRegistry: registry, model: fixture.model, reasoning: level, reasoningMode: "codex",
             context: { messages: convertToLlm(session.sessionManager.buildSessionContext().messages) },
             sessionId: session.sessionManager.getSessionId(), signal: AbortSignal.timeout(5_000), maxRetries: 0,
             turnState: new TurnStateSlot(),

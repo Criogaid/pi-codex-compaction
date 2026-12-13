@@ -47,6 +47,10 @@ export function midConversationEffortModel(base: Model<Api>): Model<Api> {
   return { ...base, baseUrl: "https://gateway.example/v1", compat: { ...base.compat, supportsMidConvoEffort: true } };
 }
 
+export function astraModel(base: Model<Api>): Model<Api> {
+  return { ...midConversationEffortModel(base), id: "gpt-6.3-astra" };
+}
+
 // Overlapping overrides in one process must be disposed in reverse order.
 export function mockFetch(fetch: typeof globalThis.fetch): Disposable {
   const original = globalThis.fetch;

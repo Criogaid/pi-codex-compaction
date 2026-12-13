@@ -38,7 +38,8 @@ import {
   prepareCheckpointLayer,
   resolveLatestCheckpoint,
 } from "./checkpoint.js";
-import { applyCodexEffortUpdates } from "./effort-updates.js";
+import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.js";
+import { registerPersistentCommand } from "./persistent-session.js";
 import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.js";
 import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.js";
 import { compactionRetryLimit } from "./remote-retry.js";
@@ -180,8 +181,7 @@ class ConfiguredSummaryModelError extends Error {
 interface CompactionRun {
   readonly sessionId: string;
   readonly signal: AbortSignal;
-  /** Send V2 with Codex's sparse reasoning-effort updates, as ordinary requests are sent. */
-  readonly reasoningEffortUpdates: boolean;
+  readonly reasoningMode: ReasoningMode;
   owned(): boolean;
   setStatus(message: string): void;
   summarize(
@@ -213,12 +213,12 @@ function createCompactionRun(
   configuration: CompactionConfiguration,
   context: {
     readonly sessionId: string;
-    readonly reasoningEffortUpdates: boolean;
+    readonly reasoningMode: ReasoningMode;
     readonly owned: () => boolean;
     readonly ownsStatus: () => boolean;
   },
 ): CompactionRun {
-  const { sessionId, reasoningEffortUpdates, owned, ownsStatus } = context;
+  const { sessionId, reasoningMode, owned, ownsStatus } = context;
   const { signal } = event;
   const setStatus = (message: string) => {
     if (ownsStatus()) ctx.ui.setStatus(STATUS_KEY, message);
@@ -226,7 +226,7 @@ function createCompactionRun(
   return {
     sessionId,
     signal,
-    reasoningEffortUpdates,
+    reasoningMode,
     owned,
     setStatus,
     async summarize(input, remoteError) {
@@ -416,7 +416,7 @@ async function compactRemotely(
       sessionId,
       thinkingBudgets: settings.thinkingBudgets,
       blockImages: settings.images?.blockImages ?? false,
-      reasoningEffortUpdates: run.reasoningEffortUpdates,
+      reasoningMode: run.reasoningMode,
       maxRetries: compactionRetryLimit(event, settings.retry?.provider?.maxRetries),
       maxRetryDelayMs: settings.retry?.provider?.maxRetryDelayMs,
       signal,
@@ -481,6 +481,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   };
   // Publish reads before awaiting them so a later menu save cannot be overwritten by an older read.
   registerCompactionCommand(pi, compactionSettingsPath, (enabled) => { reasoningEffortUpdates = Promise.resolve(enabled); });
+  const persistent = registerPersistentCommand(pi);
   const warnings = new Set<string>();
   const snapshots = new RequestSnapshotTracker();
   const turnState = new TurnStateTracker();
@@ -507,6 +508,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     warnings.clear();
     snapshots.reset();
     turnState.reset();
+    persistent.reset();
     await (reasoningEffortUpdates = readReasoningEffortUpdates(ctx));
   });
 
@@ -524,6 +526,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       const supported = capableModel(ctx.model);
       // Capture before the awaits below: a model switch while settings load replaces the turn's slot.
       const compactionTurnState = turnState.compactionSlot(sessionId, supported);
+      const timedHistory = persistent.current?.compactionHistory(ctx);
       if (!owned()) return { cancel: true };
       const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
       let configuration: CompactionConfiguration;
@@ -535,12 +538,12 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         }
         return { cancel: true };
       }
-      const effortEnabled = await effort;
+      const reasoningMode = timedHistory ?? (await effort ? "codex" : "pi");
       if (!owned()) return { cancel: true };
 
       const run = createCompactionRun(pi, event, ctx, configuration, {
         sessionId,
-        reasoningEffortUpdates: effortEnabled,
+        reasoningMode,
         owned,
         ownsStatus,
       });
@@ -555,8 +558,8 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   });
 
   pi.on("session_compact", async (event, ctx) => {
-    if (!event.fromExtension) return;
-    const details = parseCheckpointDetails(event.compactionEntry.details);
+    const details = event.fromExtension ? parseCheckpointDetails(event.compactionEntry.details) : undefined;
+    persistent.afterCompaction(details, ctx);
     if (!details) return;
     pi.appendEntry<CompletionEntryData>(COMPLETION_ENTRY_TYPE, {
       message: details.version === 2
@@ -588,7 +591,13 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     turnState.observeResponse(event.status, event.headers);
   });
 
+  // A streaming cache refresh reuses the real request's callbacks and could start another 24-hour task.
+  pi.on("cache_warming_decision", () => {
+    if (persistent.current?.requestHistory) return { action: "stop" };
+  });
+
   pi.on("context", (_event, ctx) => {
+    persistent.current?.beginRequest(ctx);
     turnState.beginRequest(ctx.sessionManager.getSessionId(), capableModel(ctx.model));
     snapshots.recordContext(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => canonicalMessages(ctx.sessionManager.getBranch()));
   });
@@ -623,11 +632,12 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     let replay: "applied" | "skipped" | "failed" = "failed";
     try {
       const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
+      const timedHistory = persistent.current?.requestHistory;
       const payload = await replayCheckpoint(event.payload, ctx, pi.getSettings().images?.blockImages ?? false);
       replay = payload === undefined ? "skipped" : "applied";
-      if (!await effort) return payload;
-      // Replay first: the rewrite recognizes a compacted window by the replayed compaction item.
-      const rewritten = applyCodexEffortUpdates(payload ?? event.payload, ctx.model?.api);
+      // Apply the same reasoning policy to the expanded chat and V2 histories.
+      const mode = timedHistory ?? (await effort ? "codex" : "pi");
+      const rewritten = applyRequestReasoning(payload ?? event.payload, ctx.model?.api, mode);
       return rewritten === event.payload ? undefined : rewritten;
     } finally {
       // Pi continues the ordinary request after a hook throws, so publish this turn even on replay failure.
@@ -649,14 +659,17 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     if (event.message.role !== "assistant") return;
     snapshots.endRequest();
     turnState.endRequest();
+    persistent.current?.endRequest(event.message);
   });
 
   pi.on("agent_settled", (_event, ctx) => {
     turnState.reset();
+    persistent.current?.settle();
     snapshots.recordSettledRun(ctx.sessionManager.getSessionId(), capableModel(ctx.model), () => providerRequestInputs(pi, ctx));
   });
 
   pi.on("model_select", async (event, ctx) => {
+    persistent.select(event.model, ctx);
     turnState.selectModel(ctx.sessionManager.getSessionId(), capableModel(event.model));
     const checkpoint = activeCheckpoint(ctx);
     if (!checkpoint || await compatibleIdentity(checkpoint, ctx, event.model)) return;
@@ -668,6 +681,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     warnings.clear();
     snapshots.reset();
     turnState.reset();
+    persistent.reset();
     ctx.ui.setStatus(STATUS_KEY, undefined);
   });
 }

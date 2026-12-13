@@ -1,6 +1,15 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
 import { CODEX_API, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
+import { applyPersistentReasoning, type PersistentHistory } from "./persistent.js";
+
+export type ReasoningMode = "pi" | "codex" | PersistentHistory;
+
+export function applyRequestReasoning(payload: unknown, api: Api | undefined, mode: ReasoningMode): unknown {
+  if (mode === "pi" || api === CODEX_API) return payload;
+  if (mode === "codex") return applyCodexEffortUpdates(payload);
+  return applyPersistentReasoning(payload, mode);
+}
 
 /**
  * Marks rewritten payloads. A compacted window's dropped update survives only as the request
@@ -42,9 +51,7 @@ function startsCompactedWindow(item: JsonObject): boolean {
  * Everything before that run stays stable for prompt caching.
  * Rewriting a returned payload again returns it unchanged; a copy loses the mark.
  */
-export function applyCodexEffortUpdates(payload: unknown, api?: Api): unknown {
-  // Pi's Codex adapter already pins the initial effort and emits only subsequent changes.
-  if (api === CODEX_API) return payload;
+function applyCodexEffortUpdates(payload: unknown): unknown {
   if (!isObject(payload) || !Array.isArray(payload.input) || REWRITTEN in payload) return payload;
   const input: unknown[] = payload.input;
   if (!input.some((item) => isObject(item) && updateEffort(item) !== undefined)) return payload;

@@ -100,7 +100,7 @@ async function fixture(api: ResponsesApi, resolve?: () => Promise<AuthResult | u
   const urls: string[] = [];
   let prepared = 0;
   const request: RemoteCompactionRequest = {
-    modelRegistry: registry, model, context, reasoning: "low", reasoningEffortUpdates: false, sessionId: "retry-session",
+    modelRegistry: registry, model, context, reasoning: "low", reasoningMode: "pi", sessionId: "retry-session",
     signal: new AbortController().signal, maxRetries: 2, maxRetryDelayMs: 1,
     turnState: new TurnStateSlot(),
     onPrepared: () => { prepared += 1; },

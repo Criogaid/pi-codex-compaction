@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
-import { applyCodexEffortUpdates as rewrite } from "../src/effort-updates.js";
+import { applyRequestReasoning } from "../src/effort-updates.js";
+
+const rewrite = (payload: unknown) => applyRequestReasoning(payload, "openai-responses", "codex");
 
 const update = (effort: string) => ({ type: "configuration_update", reasoning: { effort } });
 const message = (text: string) => ({ role: "user", content: [{ type: "input_text", text }] });
