@@ -9,7 +9,7 @@ import { estimateImages, type ImageEstimates } from "./image-budget.js";
 import { contextUserItems, type UserItemOrigin } from "./retention-input.js";
 import { CodexCompactionProtocolError, type CompactionPayload, createCompactionCollector, isObject, isObjectArray, type JsonObject, normalizeCompactionEvent, prepareRemoteCompactionPayload, withoutInputImages } from "./protocol.js";
 import { applyProviderRequest, type ProviderRequestSnapshot } from "./request-snapshot.js";
-import { CompactionAttempt, compactionRetryLimit, waitForCompactionRetry } from "./remote-retry.js";
+import { CompactionAttempt, waitForCompactionRetry } from "./remote-retry.js";
 import { applyTurnStateHeader, type TurnStateSlot } from "./turn-state.js";
 
 const REMOTE_COMPACTION_FEATURE = "remote_compaction_v2";
@@ -44,8 +44,8 @@ export interface RemoteCompactionRequest {
   blockImages?: boolean;
   /** Send Codex's sparse reasoning-effort updates; V2 bypasses the request hook that rewrites ordinary requests. */
   reasoningEffortUpdates: boolean;
-  /** Pi's provider retry setting; Codex caps compaction retries below it. */
-  maxRetries?: number;
+  /** Additional whole-request attempts allowed for this compaction. */
+  maxRetries: number;
   maxRetryDelayMs?: number;
   signal: AbortSignal;
   /** Pi origins of the context's user messages, used to align provider user items with Pi roles. */
@@ -103,8 +103,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
   const context = structuredClone(request.context);
   const configured = capableModel(model);
   if (!configured) throw new CodexCompactionProtocolError("Model is not configured for remote compaction");
-  const retries = compactionRetryLimit(request.maxRetries);
-  const { turnState } = request;
+  const { turnState, maxRetries } = request;
   let prepared: (Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly body: CompactionPayload }) | undefined;
   let identity: ProviderIdentity | undefined;
   const baseFetch = globalThis.fetch;
@@ -259,7 +258,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       if (attempt.fatal) throw attempt.fatal.error;
       const failure = attempt.outcome();
       if (!failure) throw error;
-      if (failure.retry !== undefined && retry < retries &&
+      if (failure.retry !== undefined && retry < maxRetries &&
           await waitForCompactionRetry(failure.retry, retry, request.maxRetryDelayMs, request.signal)) continue;
       throw new RemoteCompactionTransientError(error);
     }

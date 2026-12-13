@@ -76,7 +76,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       });
       await requestRemoteCompaction({
         modelRegistry, model, context, reasoning, reasoningEffortUpdates: false, sessionId,
-        signal: new AbortController().signal,
+        signal: new AbortController().signal, maxRetries: 0,
         turnState: new TurnStateSlot(),
       });
       assert.ok(ordinaryPayload && typeof ordinaryPayload === "object");
@@ -322,7 +322,7 @@ test("V2 uses a fresh HTTP request with its feature header after an ordinary Web
     });
     await requestRemoteCompaction({
       modelRegistry, model, context, reasoning: "high", reasoningEffortUpdates: false, sessionId,
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(5_000), maxRetries: 0,
       turnState: new TurnStateSlot(),
     });
     assert.equal(httpRequests, 1);

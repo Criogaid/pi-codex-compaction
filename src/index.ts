@@ -41,6 +41,7 @@ import {
 import { applyCodexEffortUpdates } from "./effort-updates.js";
 import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.js";
 import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.js";
+import { compactionRetryLimit } from "./remote-retry.js";
 import { requestFallbackCompaction, type FallbackCompactionRequest } from "./fallback.js";
 import {
   COMPACTION_SETTINGS_RELATIVE_PATH,
@@ -416,7 +417,7 @@ async function compactRemotely(
       thinkingBudgets: settings.thinkingBudgets,
       blockImages: settings.images?.blockImages ?? false,
       reasoningEffortUpdates: run.reasoningEffortUpdates,
-      maxRetries: settings.retry?.provider?.maxRetries,
+      maxRetries: compactionRetryLimit(event, settings.retry?.provider?.maxRetries),
       maxRetryDelayMs: settings.retry?.provider?.maxRetryDelayMs,
       signal,
       onPrepared: () => {

@@ -101,7 +101,7 @@ async function fixture(api: ResponsesApi, resolve?: () => Promise<AuthResult | u
   let prepared = 0;
   const request: RemoteCompactionRequest = {
     modelRegistry: registry, model, context, reasoning: "low", reasoningEffortUpdates: false, sessionId: "retry-session",
-    signal: new AbortController().signal, maxRetryDelayMs: 1,
+    signal: new AbortController().signal, maxRetries: 2, maxRetryDelayMs: 1,
     turnState: new TurnStateSlot(),
     onPrepared: () => { prepared += 1; },
   };
@@ -140,6 +140,50 @@ function hasTrigger(payload: JsonObject): boolean {
 }
 
 const responsesApis = ["openai-responses", "openai-codex-responses"] as const;
+
+for (const [reason, willRetry, configured, expectedAttempts] of [
+  ["manual", false, undefined, 3],
+  ["manual", false, Number.MAX_SAFE_INTEGER + 1, 3],
+  ["manual", false, 0, 1],
+  ["manual", false, 4, 5],
+  ["threshold", false, 1, 2],
+  ["threshold", false, 4, 3],
+  ["overflow", false, 4, 3],
+  ["overflow", true, 4, 5],
+] as const) {
+  test(`V2 attempt budget for ${reason} (willRetry=${willRetry}, provider retries=${configured})`, async (t) => {
+    const starts: [string, boolean][] = [];
+    const attempts: JsonObject[] = [];
+    let ordinary = 0;
+    const fixture = await sessionFixture({
+      api: "openai-responses",
+      settings: {
+        compaction: { enabled: true, reserveTokens: 1_024, keepRecentTokens: 128 },
+        retry: { enabled: false, provider: { maxRetries: configured } },
+      },
+      extensions: [(pi) => {
+        pi.on("session_before_compact", (event) => { starts.push([event.reason, event.willRetry]); });
+      }, codexCompaction],
+      ordinaryInputTokens: () => ordinary === 3 && reason !== "manual" ? (reason === "threshold" ? 31_500 : 32_001) : undefined,
+      respond({ payload }) {
+        if (hasTrigger(payload)) {
+          attempts.push(payload);
+          return httpError(503);
+        }
+        if (++ordinary === 3 && willRetry) {
+          return Response.json({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model" } }, { status: 400 });
+        }
+      },
+    });
+    t.after(() => fixture.close());
+    for (let turn = 1; turn <= 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep these constraints. ".repeat(80)}`);
+    if (reason === "manual") await fixture.session.compact();
+    assert.deepEqual(starts, [[reason, willRetry]]);
+    assert.equal(attempts.length, expectedAttempts);
+    for (const retry of attempts.slice(1)) assert.deepEqual(retry, attempts[0]);
+    assert.deepEqual(fixture.errors, []);
+  });
+}
 
 test("only Codex Responses reads past an SSE error name carrying a progress event", async () => {
   const body = `event: error\n${frames([{ type: "response.in_progress" }])}` +
@@ -828,12 +872,12 @@ for (const api of responsesApis) {
   });
 
   test(`${api}: shares the configured cap across HTTP 429, stream EOF, and HTTP 503`, async () => {
-    for (const [configured, expected] of [[undefined, 3], [0, 1], [1, 2], [2, 3], [9, 3]] as const) {
+    for (const configured of [0, 1, 2, 4]) {
       const f = await fixture(api);
       using _fetchScope = mockFetch(f.fetchReplies((attempt) => attempt === 1 ? httpError(429, "1", "rate_limit_exceeded")
         : attempt === 2 ? sse([created, partialDone]) : httpError(503)));
       await assert.rejects(requestRemoteCompaction({ ...f.request, maxRetries: configured }), Error);
-      f.assertAttempts(expected);
+      f.assertAttempts(configured + 1);
     }
   });
 

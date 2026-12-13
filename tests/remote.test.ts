@@ -29,7 +29,7 @@ function response() {
 function request(modelRegistry: Awaited<ReturnType<typeof testRegistry>>) {
   return { modelRegistry, model, context: { messages: [{ role: "user" as const, content: "current", timestamp: 1 }] },
     reasoning: "high" as const, reasoningEffortUpdates: false, sessionId: "session",
-    signal: new AbortController().signal, turnState: new TurnStateSlot() };
+    signal: new AbortController().signal, turnState: new TurnStateSlot(), maxRetries: 2 };
 }
 
 test("merges the V2 beta feature without dropping existing features", () => {
@@ -199,8 +199,8 @@ test("blocks a second fetch in one V2 attempt even with retries enabled", async 
   assert.equal(sends, 1);
 });
 
-for (const [configured, retries] of [[undefined, 2], [0, 0], [1, 1], [2, 2], [9, 2]] as const) {
-  test(`caps provider retries at ${retries} when configured as ${configured}`, async () => {
+for (const retries of [0, 1, 2, 9]) {
+  test(`owns all ${retries} retries without nested provider retries`, async () => {
     let observed: SimpleStreamOptions | undefined;
     const observedProvider: Provider<"openai-responses"> = { ...provider, streamSimple(preparedModel, transcript, options) {
       observed = options;
@@ -214,7 +214,7 @@ for (const [configured, retries] of [[undefined, 2], [0, 0], [1, 1], [2, 2], [9,
         status: 503, headers: { "content-type": "application/json", "retry-after-ms": "1" },
       });
     });
-    await assert.rejects(requestRemoteCompaction({ ...request(registry), maxRetries: configured, maxRetryDelayMs: 1 }), Error);
+    await assert.rejects(requestRemoteCompaction({ ...request(registry), maxRetries: retries, maxRetryDelayMs: 1 }), Error);
     assert.equal(observed?.maxRetries, 0, "The complete-stream retry loop owns the only retry budget");
     assert.equal(observed?.maxRetryDelayMs, 1);
     assert.equal(attempts, retries + 1);

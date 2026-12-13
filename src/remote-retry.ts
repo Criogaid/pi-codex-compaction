@@ -1,9 +1,10 @@
 // Own bounded V2 retry evidence before Pi adapters reduce errors to message strings.
 import { setTimeout as delay } from "node:timers/promises";
 import type { Api } from "@earendil-works/pi-ai";
+import type { SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
 import { CODEX_API, isObject } from "./protocol.js";
 
-const MAX_RETRIES = 2;
+const DEFAULT_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 60_000;
 const MAX_OBSERVED_EVENT_CHARS = 1_048_576;
 const TRANSIENT_HTTP = new Set([408, 409, 429, 500, 502, 503, 504]);
@@ -31,8 +32,13 @@ type RetrySchedule = number | "backoff";
 interface TransientFailure { readonly retry: RetrySchedule | undefined }
 const TRANSIENT_BACKOFF: TransientFailure = { retry: "backoff" };
 
-export function compactionRetryLimit(configured?: number): number {
-  return Math.max(0, Math.min(MAX_RETRIES, Math.floor(Number.isFinite(configured) ? configured! : MAX_RETRIES)));
+export function compactionRetryLimit(
+  event: Pick<SessionBeforeCompactEvent, "reason" | "willRetry">, configured = DEFAULT_RETRIES,
+): number {
+  if (!Number.isFinite(configured) || configured > Number.MAX_SAFE_INTEGER) return DEFAULT_RETRIES;
+  const retries = Math.max(0, Math.floor(configured));
+  // Pi also emits threshold before a tool continuation, with no distinct post-turn phase.
+  return event.reason === "manual" || event.willRetry ? retries : Math.min(retries, DEFAULT_RETRIES);
 }
 
 function deadlineMs(delayNs: bigint, receivedAt: bigint): number {

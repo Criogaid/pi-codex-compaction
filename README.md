@@ -47,7 +47,7 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 
 **与 Codex 的区别。** Codex 在 V2 失败后直接报错。本扩展有意保留 Pi 的文字回退，让 V2 不可用时压缩仍能完成。
 
-**重试。** V2 只在能确认是暂时故障时重发整次请求，例如可重试的 HTTP 状态、明确的网络错误、中途断开的流，以及带有效等待建议的限流和容量故障。`openai-codex-responses` 自己的响应头计时器产生 `DOMException` 的 `TimeoutError`，符合重试条件。标准 `openai-responses` 的 SDK 响应头超时传出 `AbortError`，该错误不会触发重试。两种适配器读取响应体时使用同一套网络错误分类。额外重试次数取 Pi 的 provider 重试设置与 2 的较小值，未设置时最多共 3 次请求，设为 0 则不重试。用量或额度耗尽等永久错误、无效的压缩结果、取消和切换会话都不会重发。具体规则见 [V2 实现对照](docs/verification/codex-v2-parity.md#4-输出校验重试与失败行为必须分别评价)。
+**重试。** V2 只在能确认是暂时故障时重发整次请求，例如可重试的 HTTP 状态、明确的网络错误、中途断开的流，以及带有效等待建议的限流和容量故障。`openai-codex-responses` 自己的响应头计时器产生 `DOMException` 的 `TimeoutError`，符合重试条件。标准 `openai-responses` 的 SDK 响应头超时传出 `AbortError`，该错误不会触发重试。两种适配器读取响应体时使用同一套网络错误分类。手动压缩和 Pi 需要重试当前对话的溢出恢复使用完整的 `retry.provider.maxRetries`。达到阈值或回复已完成的自动压缩最多额外重试 2 次。所有场景未设置时默认额外重试 2 次，设为 0 则不重试。用量或额度耗尽等永久错误、无效的压缩结果、取消和切换会话都不会重发。具体规则见 [V2 实现对照](docs/verification/codex-v2-parity.md#4-输出校验重试与失败行为必须分别评价)。
 
 `/compact` 后附加的要求（例如“重点保留尚未完成的任务”）只对文字摘要生效。V2 不接受这些要求，扩展会提示它们被忽略。
 
