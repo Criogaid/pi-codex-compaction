@@ -258,3 +258,84 @@ test("a text fallback dropping the active deadline cannot silently grant another
   assert.ok(notices.some((notice) => notice.includes("deadline")));
   assert.deepEqual(fixture.errors, []);
 });
+
+test("a Codex WebSocket gateway gets disabled effort and a local clock through tools, V2 and restoration", async (t) => {
+  let ordinary = 0;
+  const statuses: (string | undefined)[] = [];
+  const fixture = await sessionFixture({
+    extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
+    settings: { transport: "websocket-cached", compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 } },
+    // pi-openai-ws marks its pinned effort before the ordinary payload hook. V2 always uses SSE.
+    serializePayload: (payload) => ({ ...payload, [Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten")]: true }),
+    respond(request) {
+      if (isCompactionRequest(request)) {
+        t.mock.timers.tick(5 * minute);
+        return;
+      }
+      if (++ordinary !== 3) return;
+      if (isObjectArray(request.payload.tools) && request.payload.tools.some((tool) => tool.type === "clock")) {
+        return sseResponse([{ type: "error", code: "invalid_request_error", message: "Unsupported tool type: clock" }]);
+      }
+      const item = { ...call, name: "curr_time", namespace: "clock", arguments: "{}" };
+      return sseResponse([
+        { type: "response.created", response: { id: "resp_clock" } },
+        { type: "response.output_item.done", output_index: 0, item },
+        { type: "response.completed", response: { id: "resp_clock", status: "completed", output: [item],
+          usage: { input_tokens: 31_500, output_tokens: 20, total_tokens: 31_520 } } },
+      ]);
+    },
+  });
+  t.after(() => fixture.close());
+  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
+    ...fixture.session.extensionRunner.getUIContext(),
+    setStatus(key, value) { if (key === "codex-persistent") statuses.push(value); },
+  } });
+  const tools = fixture.session.getActiveToolNames();
+  await fixture.session.prompt("First turn. ".repeat(100));
+  await fixture.session.prompt("Second turn. ".repeat(100));
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Check the current time.");
+  assert.deepEqual(fixture.requests.map(isCompactionRequest), [false, false, false, true, false]);
+  for (const { payload } of fixture.requests.slice(2)) {
+    assert.deepEqual(payload.reasoning, { effort: "disabled", summary: "auto" });
+    assert.ok(isObjectArray(payload.input) && isObjectArray(payload.tools));
+    assert.ok(!payload.tools.some((item) => item.type === "clock"));
+    assert.ok(payload.tools.some((item) => item.type === "namespace" && item.name === "clock" &&
+      isObjectArray(item.tools) && item.tools.some((tool) => tool.name === "curr_time" && tool.type === "function")));
+    assert.ok(!payload.input.some((item) => item.type === "configuration_update"));
+    assert.match(JSON.stringify(payload.input), /2026-12-11 12:00:00 UTC/);
+    const checkpoint = payload.input.findIndex((item) => item.type === "compaction");
+    assert.ok(payload.input.findIndex((item) => item.role === "developer" && JSON.stringify(item).includes("task deadline")) > checkpoint);
+  }
+  const v2 = fixture.requests[3].payload.input;
+  assert.ok(isObjectArray(v2));
+  assert.equal(v2.at(-1)?.type, "compaction_trigger");
+  assert.match(JSON.stringify(v2.find((item) => item.type === "function_call_output")?.output), /2026-12-10 12:00:00 UTC/);
+  assert.ok(statuses.includes("Persistent · 24h 0m remaining"));
+  assert.equal(statuses.at(-1), "Persistent");
+  await fixture.session.prompt("Start a fresh task.");
+  assert.match(JSON.stringify(fixture.requests.at(-1)?.payload.input), /2026-12-11 12:05:00 UTC/);
+  await fixture.session.prompt("/persistent");
+  assert.deepEqual(fixture.session.getActiveToolNames(), tools);
+  await fixture.session.prompt("Continue normally.");
+  const restored = fixture.requests.at(-1)?.payload;
+  assert.ok(restored && isObject(restored.reasoning));
+  assert.notEqual(restored.reasoning.effort, "disabled");
+  assert.doesNotMatch(JSON.stringify(restored.tools ?? []), /curr_time/);
+  assert.doesNotMatch(JSON.stringify(restored.input), /task deadline/);
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("a WebSocket preference with a standalone effort rewrite still uses public Responses", async (t) => {
+  const fixture = await sessionFixture({
+    extensions: [codexCompaction], models: (base) => [astraModel(base)], settings: { transport: "websocket-cached" },
+    serializePayload: (payload) => Object.defineProperty(payload, Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten"), { value: true }),
+  });
+  t.after(() => fixture.close());
+  await fixture.session.prompt("/persistent");
+  await fixture.session.prompt("Use the public API.");
+  persistentInput(fixture.requests[0].payload);
+  assert.doesNotMatch(JSON.stringify(fixture.requests[0].payload), /curr_time/);
+  assert.deepEqual(fixture.errors, []);
+});

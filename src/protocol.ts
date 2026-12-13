@@ -50,7 +50,7 @@ export function withoutInputImages(items: readonly JsonObject[]): JsonObject[] {
   });
 }
 
-function isCompactionType(type: unknown): boolean {
+export function isCompactionType(type: unknown): boolean {
   return type === "compaction" || type === "compaction_summary";
 }
 

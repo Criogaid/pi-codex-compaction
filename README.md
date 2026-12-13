@@ -76,12 +76,14 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 
 使用 `openai-responses` 的 `gpt-6.3-astra` 时，输入 `/persistent` 开启，再输入一次关闭。命令本身不发起推理。开关只对当前会话有效，切换模型或服务商、重载扩展、重新打开会话后默认关闭。它与 `/codex-compaction` 菜单里的思考等级更新开关相互独立。
 
-状态栏显示 `Persistent` 表示已开启。服务端返回本轮截止时间后，会显示类似 `Persistent · 23h 42m remaining` 的倒计时。任务结束或中断后倒计时消失，开关仍然有效。关闭只影响后续请求，要中断正在进行的任务请用 Pi 的停止操作。
+开启时，Pi 原生页脚里的思考等级会换成 `Persistent`。任务开始计时后，页脚显示类似 `(openai) gpt-6.3-astra • Persistent · 23h 42m remaining`。如果使用自定义页脚或 RPC，扩展通过状态栏接口发送提示。任务结束或中断后倒计时消失，开关仍然有效。关闭后恢复显示 Pi 当前的等级。关闭只影响后续请求，要中断正在进行的任务请用 Pi 的停止操作。
 
-- 普通对话和 V2 压缩使用 [OpenAI 持续推理协议](https://developers.openai.com/api/docs/guides/persistent-reasoning)。扩展保留 Pi 的思考等级设置，在发送时移除固定等级，加入托管的 `clock` 工具和 `24h` 期限。关闭后继续使用 Pi 当前的等级。
-- 同一任务的工具调用和重试沿用原期限。V2 压缩成功后用加密检查点继续。文字回退若丢掉当前截止时间，扩展会提示并关闭持续模式，避免为同一任务重新申请 24 小时。持续推理请求进行期间，扩展会阻止可能重复启动任务的缓存预热。
-- 每个新任务最多可用 24 小时，包括等待工具的时间。扩展不自动续期。模型可以提前结束，费用可能增加，客户端或网关也可能先超时。
-- 此功能需要网关支持公开 Responses API 的持续推理测试版协议。若服务端未返回截止时间，扩展会提示，无法确认是否生效。`openai-codex-responses` 不支持此开关。
+普通请求和 V2 压缩沿用同一种协议。扩展保留 Pi 的思考等级设置，发送持续推理请求时移除历史中的固定等级更新。
+
+- **Codex WebSocket 网关**　使用 `openai` 的 WebSocket 传输时，扩展根据 `pi-openai-ws` 写入的思考等级标记识别 Codex 请求。请求将 `reasoning.effort` 设为 `disabled`，由客户端提供本轮截止时间和本地函数 `clock.curr_time`。网关需要接受 `disabled` 和命名空间工具。24 小时是给模型的本地时间预算，客户端不会在倒计时归零时强制终止任务。
+- **[公开 Responses API](https://developers.openai.com/api/docs/guides/persistent-reasoning)**　扩展省略 `reasoning.effort`，使用托管的 `clock` 工具和 `24h` 期限。倒计时以服务端返回的截止时间为准，若服务端没有报告期限，扩展会提示。文字回退若丢掉当前截止时间，扩展会关闭持续模式，避免为同一任务重新申请 24 小时。
+
+工具调用、重试和本轮压缩沿用原期限，等待工具也会消耗时间预算。扩展不自动续期，持续推理请求进行时会暂停缓存预热。模型可以提前结束，费用可能增加，客户端或网关也可能先超时。`openai-codex-responses` 不支持此开关。
 
 ## 配置
 

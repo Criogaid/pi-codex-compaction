@@ -526,7 +526,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       const supported = capableModel(ctx.model);
       // Capture before the awaits below: a model switch while settings load replaces the turn's slot.
       const compactionTurnState = turnState.compactionSlot(sessionId, supported);
-      const timedHistory = persistent.current?.compactionHistory(ctx);
+      const timedRequest = persistent.current?.compactionRequest(ctx);
       if (!owned()) return { cancel: true };
       const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
       let configuration: CompactionConfiguration;
@@ -538,7 +538,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         }
         return { cancel: true };
       }
-      const reasoningMode = timedHistory ?? (await effort ? "codex" : "pi");
+      const reasoningMode = timedRequest ?? (await effort ? "codex" : "pi");
       if (!owned()) return { cancel: true };
 
       const run = createCompactionRun(pi, event, ctx, configuration, {
@@ -593,7 +593,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
 
   // A streaming cache refresh reuses the real request's callbacks and could start another 24-hour task.
   pi.on("cache_warming_decision", () => {
-    if (persistent.current?.requestHistory) return { action: "stop" };
+    if (persistent.current?.requesting) return { action: "stop" };
   });
 
   pi.on("context", (_event, ctx) => {
@@ -632,11 +632,11 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     let replay: "applied" | "skipped" | "failed" = "failed";
     try {
       const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
-      const timedHistory = persistent.current?.requestHistory;
+      const timedRequest = persistent.current?.request(event.payload);
       const payload = await replayCheckpoint(event.payload, ctx, pi.getSettings().images?.blockImages ?? false);
       replay = payload === undefined ? "skipped" : "applied";
       // Apply the same reasoning policy to the expanded chat and V2 histories.
-      const mode = timedHistory ?? (await effort ? "codex" : "pi");
+      const mode = timedRequest ?? (await effort ? "codex" : "pi");
       const rewritten = applyRequestReasoning(payload ?? event.payload, ctx.model?.api, mode);
       return rewritten === event.payload ? undefined : rewritten;
     } finally {

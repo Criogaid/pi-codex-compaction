@@ -1,9 +1,9 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
-import { CODEX_API, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
-import { applyPersistentReasoning, type PersistentHistory } from "./persistent.js";
+import { CODEX_API, isCompactionType, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
+import { applyPersistentReasoning, type PersistentRequest } from "./persistent.js";
 
-export type ReasoningMode = "pi" | "codex" | PersistentHistory;
+export type ReasoningMode = "pi" | "codex" | PersistentRequest;
 
 export function applyRequestReasoning(payload: unknown, api: Api | undefined, mode: ReasoningMode): unknown {
   if (mode === "pi" || api === CODEX_API) return payload;
@@ -18,6 +18,12 @@ export function applyRequestReasoning(payload: unknown, api: Api | undefined, mo
  */
 const REWRITTEN = Symbol.for("@criogaid/pi-codex-reasoning-effort/rewritten");
 
+// Only pi-openai-ws makes the marker survive object spread. Ordinary effort
+// rewrites use the same symbol but keep it non-enumerable.
+export function hasCodexWebSocketBaseline(payload: unknown): boolean {
+  return isObject(payload) && Object.prototype.propertyIsEnumerable.call(payload, REWRITTEN);
+}
+
 function updateEffort(item: JsonObject): string | undefined {
   if (item.type !== "configuration_update") return undefined;
   const { reasoning } = item;
@@ -29,7 +35,7 @@ function updateEffort(item: JsonObject): string | undefined {
 /** Codex starts a fresh context window after any compaction, remote or local. */
 function startsCompactedWindow(item: JsonObject): boolean {
   const { type } = item;
-  if (type === "compaction" || type === "compaction_summary" || type === "context_compaction") return true;
+  if (isCompactionType(type) || type === "context_compaction") return true;
   const { content } = item;
   if (item.role !== "user" || !Array.isArray(content) || content.length !== 1) return false;
   const part: unknown = content[0];

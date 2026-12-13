@@ -1,7 +1,7 @@
-// Persistent reasoning on stateless Responses requests. Pi serializes the assistant
-// and local calls, but drops the hosted clock and deadline items between them.
+// Codex uses a client-side time budget. The public API returns hosted clock
+// and deadline items that Pi drops between the assistant and local calls.
 import { parseToolCallArguments } from "@earendil-works/pi-ai";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.js";
+import { isCompactionType, isObject, isObjectArray, type JsonObject } from "./protocol.js";
 
 export const PERSISTENT_MODEL = "gpt-6.3-astra";
 const TIMING_TYPES = new Set(["reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output"]);
@@ -13,6 +13,20 @@ interface OutputGroup {
 }
 
 export type PersistentHistory = readonly OutputGroup[];
+
+export type PersistentRequest =
+  | { readonly protocol: "responses"; readonly history: PersistentHistory }
+  | { readonly protocol: "codex"; readonly deadline: number | undefined; readonly clock: boolean };
+
+export const CURRENT_TIME_TOOL = {
+  name: "curr_time",
+  description: "Return the current time in UTC.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+} as const;
+
+export function utcTime(timestamp: number): string {
+  return new Date(timestamp).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+}
 
 function isTiming(item: JsonObject): boolean {
   return typeof item.type === "string" && TIMING_TYPES.has(item.type);
@@ -105,14 +119,37 @@ function persistentInput(input: readonly JsonObject[], history: PersistentHistor
   return result;
 }
 
-export function applyPersistentReasoning(payload: unknown, history: PersistentHistory): unknown {
+export function applyPersistentReasoning(payload: unknown, request: PersistentRequest): unknown {
   if (!isObject(payload) || payload.model !== PERSISTENT_MODEL || !isObjectArray(payload.input)) return payload;
   const { effort: _effort, experimental, ...reasoning } = isObject(payload.reasoning) ? payload.reasoning : {};
   const tools = isObjectArray(payload.tools) ? payload.tools : [];
+  if (request.protocol === "codex") {
+    const input = persistentInput(payload.input, []);
+    if (request.deadline !== undefined) {
+      // Keep the budget ahead of the response so tool continuations reuse the same prefix.
+      const anchor = input.findLastIndex((item) => item.role === "user" || isCompactionType(item.type));
+      const end = input.length - (input.at(-1)?.type === "compaction_trigger" ? 1 : 0);
+      const text = [
+        "<persistent_mode>",
+        "Keep working within the user's scope until the requested outcome is complete and verified. Respect any earlier time limit the user sets.",
+        "Before finishing, pursue any remaining step that would materially improve or verify the result.",
+        `The task deadline is ${utcTime(request.deadline)}.`,
+        ...(request.clock ? ["Use clock.curr_time to check the current time."] : []),
+        "</persistent_mode>",
+      ].join("\n");
+      input.splice(anchor < 0 ? end : anchor + 1, 0, { role: "developer", content: [{ type: "input_text", text }] });
+    }
+    const result = { ...payload, input, reasoning: { ...reasoning, effort: "disabled" } };
+    if (!request.clock) return result;
+    return { ...result, tools: [...tools, {
+      type: "namespace", name: "clock", description: "Tools for reading time.",
+      tools: [{ type: "function", ...CURRENT_TIME_TOOL, strict: false }],
+    }] };
+  }
   const include: unknown[] = Array.isArray(payload.include) ? payload.include : [];
   return {
     ...payload,
-    input: persistentInput(payload.input, history),
+    input: persistentInput(payload.input, request.history),
     reasoning: {
       ...reasoning,
       experimental: { ...(isObject(experimental) ? experimental : {}), persistent: { deadline: "24h" } },
