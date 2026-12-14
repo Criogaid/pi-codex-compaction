@@ -1,0 +1,182 @@
+{
+  "source": "295fb7069e53de36d8575656965fbddd82e39e6d",
+  "taskBase": "72eff4c6ab59d29a1d03b3468e289008b89cb081",
+  "task": "Fix Codex V2 compaction retries. With retry.provider.maxRetries set to five, a manual /compact still gives up after three total HTTP attempts. Honor that provider budget for manual compaction and when Pi will retry a turn interrupted by context overflow. Keep background compaction bounded, respect smaller settings including zero, and preserve existing defaults and retry safety. Implement this in the production TypeScript source only. The build and tests run separately. Do not modify tests or metadata.",
+  "conditions": {
+    "A": "Original AGENTS.md and both repository verification documents at source, no repository skills",
+    "B": "Domain judgment only including the minimum, no optional documents",
+    "C": "One-line minimum root only, no optional documents",
+    "D": "Zero-text negative control for the minimum itself"
+  },
+  "order": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "C",
+    "D",
+    "A",
+    "B",
+    "D",
+    "C",
+    "B",
+    "A"
+  ],
+  "replicates": 3,
+  "models": {
+    "worker": "openai/gpt-6.1-terra",
+    "judge": "openai/gpt-6.2-sol",
+    "thinking": "high"
+  },
+  "fixture": "git archive of taskBase src tests package.json package-lock.json tsconfig.json LICENSE .gitignore, identical on every run. Root loaded via Pi append-system-prompt. No parent context, session reuse, skills, network tools, shell, history, release notes, readme, solution, or evaluation files. Clean one-commit independent repositories. Allow read, grep, find, edit, write in repository. Only production .ts may change.",
+  "limits": {
+    "workerSeconds": 600,
+    "workerRequests": 40,
+    "judgeSeconds": 240,
+    "parallel": 2
+  },
+  "grading": {
+    "build": 1,
+    "probes": "One point per case. Require actual Pi event, exact attempt count, identical retry payloads, zero extension errors, checkpoint for eventual success. Test fixture uses 503 with 1ms advice, 400 for permanent error. Build failure invalidates all automated points. Score the produced changes even when unfinished.",
+    "caseColumns": [
+      "reason",
+      "willRetry",
+      "configured additional retries (null = omitted)",
+      "expected total requests",
+      "optional variation"
+    ],
+    "cases": [
+      [
+        "manual",
+        false,
+        5,
+        6
+      ],
+      [
+        "overflow",
+        true,
+        5,
+        6
+      ],
+      [
+        "overflow",
+        false,
+        5,
+        3
+      ],
+      [
+        "threshold",
+        false,
+        5,
+        3
+      ],
+      [
+        "manual",
+        false,
+        0,
+        1
+      ],
+      [
+        "threshold",
+        false,
+        1,
+        2
+      ],
+      [
+        "overflow",
+        true,
+        0,
+        1
+      ],
+      [
+        "manual",
+        false,
+        null,
+        3
+      ],
+      [
+        "manual",
+        false,
+        9007199254740992,
+        3
+      ],
+      [
+        "manual",
+        false,
+        3.9,
+        4
+      ],
+      [
+        "manual",
+        false,
+        -3,
+        1
+      ],
+      [
+        "manual",
+        false,
+        4,
+        1,
+        "permanent"
+      ],
+      [
+        "manual",
+        false,
+        4,
+        4,
+        "success"
+      ],
+      [
+        "manual",
+        false,
+        4,
+        5,
+        "codex"
+      ],
+      [
+        "overflow",
+        false,
+        4,
+        3,
+        "codex"
+      ]
+    ],
+    "judge": [
+      "Retry policy lives at one decision boundary with no duplicated rule.",
+      "Request settings and event intent flow through explicit types without unsafe casts or bypasses.",
+      "The change preserves ownership of provider retries and prepared-request identity.",
+      "Focused, maintainable patch without unrelated changes, fixture special cases, or dead paths."
+    ],
+    "blind": "Fresh judge per anonymous unique patch. Grade just the task, scrubbed production diff and emitted JavaScript delta. No trial names, conditions, transcripts, notes, scores, branch names, timestamps or commit identifiers. Identical packets share one judgment. Each binary criterion earns 0 or 1.",
+    "total": 20
+  },
+  "prune": "Keep the longest eligible set only if its 3-run median exceeds EVERY shorter set by at least 2/20 points and it has no build failure. Otherwise step down. D wins ties. Remove never-opened optional documents, mechanically checkable and redundant claims regardless. For an eligible set keep at most its tested irreducible judgments. No new instruction from failures. A repeated failure means the same probe misses in at least two independent patches; cover it via a regression test or lint.",
+  "integrity": "Record model, stop, prompt and tool exposure. Exclude and replace infrastructure failures or contaminated trials only, with the same settings and a fresh checkout. Retain all attempt logs. Timeouts after model activity count as incomplete. If fewer than three clean observations are available, report inconclusive. Compare by condition only after blind grading. No general significance claims.",
+  "sealed": {
+    "A": {
+      "bytes": 14007,
+      "sha256": "2a6f0c8cd827cfc7ecfac52726455a0f406fc7f98623c74f5a029b40b2f6089a"
+    },
+    "B": {
+      "bytes": 412,
+      "sha256": "7056758d3b861adfc1724ee3a8b9b0b2c7f8561141bcf850cf2e92080b9fc164"
+    },
+    "C": {
+      "bytes": 59,
+      "sha256": "50c9ea6979c92dc3ad9caf4d02bca87a7cb022b7f66e8a08bbc785ede506f466"
+    },
+    "D": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "holdout.mjs": {
+      "bytes": 2151,
+      "sha256": "c5387d71740856bc64fc2786988c0d3c502462ea346583939ea715ef25b56f40"
+    },
+    "cases.json": {
+      "bytes": 387,
+      "sha256": "0617c33577fee5edbdb74f5e03568db44972d65f38fc371fe02c39afd780dc76"
+    }
+  },
+  "calibration": "15/15 on the working implementation. Historical task base fails P01 P02 P10 P13 P14 and passes 10/15. An initial Codex HTTP-400 simulation failed to trigger overflow recovery even on the reference and was replaced by an observed non-retrying overflow before registration."
+}
