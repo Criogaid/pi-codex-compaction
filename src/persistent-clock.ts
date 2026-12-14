@@ -108,7 +108,7 @@ export function createClockTools(pi: ExtensionAPI) {
         const timer = setTimeout(resolve, duration_ms as number, false);
         sleepers.add(interrupt);
         try {
-          using abort = signal && addAbortListener(signal, () => reject(signal.reason));
+          using _abort = signal && addAbortListener(signal, () => reject(signal.reason));
           interrupted = await promise;
         } finally {
           sleepers.delete(interrupt);

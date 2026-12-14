@@ -25,7 +25,7 @@ test("retains user history in order and appends only the new opaque item", async
 });
 
 test("matches Codex's boundary truncation with one token remaining", async () => {
-  const newest = user("x".repeat((RETAINED_MESSAGE_TOKEN_BUDGET - 1) * 4));
+  const newest = user("x".repeat((64_000 - 1) * 4));
   const retained = await retain([user("excluded older input"), user("abcdefghij"), newest]);
   assert.equal(retained.length, 3);
   assert.equal(content(retained[0])[0].text, truncateTextToTokenBudget("abcdefghij", 1));

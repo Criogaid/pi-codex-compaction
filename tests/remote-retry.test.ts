@@ -402,24 +402,29 @@ for (const api of responsesApis) {
     f.assertAttempts(2);
   });
 
-  test(`${api}: retries a response-body ECONNRESET without retaining the partial item`, async () => {
-    const f = await fixture(api);
-    using _fetchScope = mockFetch(f.fetchReplies((attempt) => {
-      if (attempt > 1) return success();
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) { controller.enqueue(new TextEncoder().encode(frames([created, partialDone]))); },
-        pull(controller) {
-          controller.error(new TypeError("Fixture socket termination", {
-            cause: Object.assign(new Error("Fixture reset"), { code: "ECONNRESET" }),
-          }));
-        },
-      });
-      return new Response(body, { headers: streamHeaders });
-    }));
-    const result = await requestRemoteCompaction(f.request);
-    assert.equal(result.item.encrypted_content, "fresh-successful-checkpoint");
-    f.assertAttempts(2);
-  });
+  for (const [name, failure] of [
+    ["ECONNRESET", new TypeError("Fixture socket termination", {
+      cause: Object.assign(new Error("Fixture reset"), { code: "ECONNRESET" }),
+    })],
+    ["TimeoutError", new DOMException("Fixture response body timed out", "TimeoutError")],
+  ] as const) {
+    test(`${api}: retries a response-body ${name} without retaining the partial item`, async () => {
+      const f = await fixture(api);
+      using _fetchScope = mockFetch(f.fetchReplies((attempt) => {
+        if (attempt > 1) return success();
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) { controller.enqueue(new TextEncoder().encode(frames([created, partialDone]))); },
+          pull(controller) {
+            controller.error(failure);
+          },
+        });
+        return new Response(body, { headers: streamHeaders });
+      }));
+      const result = await requestRemoteCompaction(f.request);
+      assert.equal(result.item.encrypted_content, "fresh-successful-checkpoint");
+      f.assertAttempts(2);
+    });
+  }
 
   test(`${api}: retries a coded connection failure through the real fetch adapter`, async () => {
     const f = await fixture(api);
