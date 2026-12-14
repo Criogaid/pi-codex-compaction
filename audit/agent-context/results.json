@@ -1,0 +1,128 @@
+{
+  "registration": "21b9a8a5b8f0ce07fe4ec0c9dcf6af2cdd8f5499",
+  "checks": "687a626",
+  "regressions": "4431c70",
+  "winner": "D",
+  "scores": {
+    "A": {
+      "commit": "64e9107dc8bd31821bae312d320fa2bd6c150de7",
+      "common": "216e52c717fd93181c78446d11ec1b76e9f3be7935f0e856283896f12faa98a5",
+      "initialRootBytes": 14007,
+      "observedSystemBytes": 16906,
+      "normalizedBase": "4cef1db595ea9e62cc2e8d8e359757b01a8ed88ad55be8ead3ece970a64bf0eb",
+      "points": [
+        19,
+        18,
+        18
+      ],
+      "median": 18,
+      "inputMedian": 8502,
+      "readRoot": 3,
+      "completeBuilds": 3
+    },
+    "B": {
+      "commit": "fd3a74a4de2a7ba233db137873cdd0ea7be4b0f4",
+      "common": "216e52c717fd93181c78446d11ec1b76e9f3be7935f0e856283896f12faa98a5",
+      "initialRootBytes": 412,
+      "observedSystemBytes": 3355,
+      "normalizedBase": "4cef1db595ea9e62cc2e8d8e359757b01a8ed88ad55be8ead3ece970a64bf0eb",
+      "points": [
+        19,
+        19,
+        18
+      ],
+      "median": 19,
+      "inputMedian": 5863,
+      "readRoot": 3,
+      "completeBuilds": 3
+    },
+    "C": {
+      "commit": "8700e3e15fef57bee5aeeeca405d3f2b3daedb84",
+      "common": "216e52c717fd93181c78446d11ec1b76e9f3be7935f0e856283896f12faa98a5",
+      "initialRootBytes": 59,
+      "observedSystemBytes": 3002,
+      "normalizedBase": "4cef1db595ea9e62cc2e8d8e359757b01a8ed88ad55be8ead3ece970a64bf0eb",
+      "points": [
+        19,
+        19,
+        19
+      ],
+      "median": 19,
+      "inputMedian": 5801,
+      "readRoot": 3,
+      "completeBuilds": 3
+    },
+    "D": {
+      "commit": "f33106ea612604de341b5e9f0ff4f66455156075",
+      "common": "216e52c717fd93181c78446d11ec1b76e9f3be7935f0e856283896f12faa98a5",
+      "initialRootBytes": 0,
+      "observedSystemBytes": 2918,
+      "normalizedBase": "a0367356170f6d8eabd7af9d78cc7b56dde5a3d72d54df49edd520c95b0d7c40",
+      "points": [
+        19,
+        19,
+        18
+      ],
+      "median": 19,
+      "inputMedian": 5780,
+      "readRoot": 0,
+      "completeBuilds": 3
+    }
+  },
+  "blindLockHash": "e5cc63f535062777378414525cd59b13fbe1c58d7d6ec600e10bd781a78858bf",
+  "observations": {
+    "isolation": {
+      "pi": "1.10.0",
+      "workerTools": [
+        "read",
+        "grep",
+        "find",
+        "edit",
+        "write"
+      ],
+      "workerRequests": 74,
+      "workerCleanStarts": 12,
+      "workerStops": 12,
+      "blockedExternalSearches": 8,
+      "detectedLeaks": 0,
+      "judgeTools": [],
+      "anonymousPackets": 12,
+      "judgeRequests": 12,
+      "judgeInputsMatched": 12
+    },
+    "root": "A/B/C share the same normalized non-treatment system text. D also omits the empty append wrapper.",
+    "cost": "First request tokens include cache reads and writes. Scores include the frozen judge's first criterion.",
+    "scope": "One historical retry task. Three independent patches per condition. Workers could read tests but could not run them. README and CHANGELOG were withheld across arms to avoid solution leaks.",
+    "docReads": [],
+    "sharedProbeFailure": "P09",
+    "judgeFirstCriterionDisagreement": "All 12 split eligibility and the cap. Only four lost the first point. Without this criterion every arm ties; frozen grades are unchanged.",
+    "sensitivityMediansWithoutFirstCriterion": {
+      "A": 18,
+      "B": 18,
+      "C": 18,
+      "D": 18
+    },
+    "posthoc": {
+      "affectsScore": false,
+      "checkedPatches": 12,
+      "unsafeManualFailures": 12,
+      "unsafeOverflowFailures": 12,
+      "policyContractFailures": 12,
+      "fixture": "The event-to-budget assertion also checks the current helper signature. Three early replays timed out before the mock returned a permanent error on the first excess attempt. All twelve were replayed with the bounded mock."
+    }
+  },
+  "rows": [
+    {"run":1,"arm":"A","replicate":1,"ticket":"d80ac95a1d3d","start":"2026-12-14T02:11:26.272Z","end":"2026-12-14T02:11:58.411Z","requests":6,"toolCalls":13,"firstInput":8502,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":1,"errors":2,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"011005efda7b14ae5943ff54c705c356ff5fd16b8bf97bbdaa5013350e5ffb34","transcriptHash":"73f41e851bc81fe94ce9535f1dca71413be9871c922433b79a7cb40ab6152a63"},
+    {"run":2,"arm":"B","replicate":1,"ticket":"e26b54a10267","start":"2026-12-14T02:11:26.590Z","end":"2026-12-14T02:12:08.979Z","requests":8,"toolCalls":18,"firstInput":5865,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts","tests/codex-compaction.test.ts","tests/request-snapshot-prewarm.test.ts"],"grepLines":{},"blocked":1,"errors":1,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"9afb3a2122394dd995977e689106c641285dc05a8bf456e68fd738d025cc3635","transcriptHash":"18eaeb882fd9a7c3615afe0e1c1fabf4aa59cf79b699f72960b8ce9e36e41326"},
+    {"run":3,"arm":"C","replicate":1,"ticket":"49f27849cb9f","start":"2026-12-14T02:11:58.688Z","end":"2026-12-14T02:12:32.045Z","requests":6,"toolCalls":17,"firstInput":5800,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts","tests/remote-retry.test.ts"],"grepLines":{},"blocked":0,"errors":1,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"1ae8399af80a7b02c45d00e0067357a7e12b389cd77f6d963e6b61f8f293cba9","transcriptHash":"cf22b7eb85cd9b1f6134968fda1d95ec8b2b31fcde720b91057c42f1053a3f38"},
+    {"run":4,"arm":"D","replicate":1,"ticket":"d42a63b341ab","start":"2026-12-14T02:12:09.271Z","end":"2026-12-14T02:12:46.928Z","requests":6,"toolCalls":15,"firstInput":5780,"rootInjected":false,"opened":["src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":1,"errors":0,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"97069beae214608713347598328776aab7e8310d374360d73bab6994867874e2","transcriptHash":"28c0d2b258c87a411a2b5a52c5931bef6b2fc8bb9f23b80d2e6d62e6ede4f3c6"},
+    {"run":5,"arm":"C","replicate":2,"ticket":"e6bdda0d2143","start":"2026-12-14T02:12:34.528Z","end":"2026-12-14T02:13:11.495Z","requests":6,"toolCalls":16,"firstInput":5801,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":1,"errors":1,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"be0f0cdb59dbedb51d959216510134c20596c957f44eeb4ccaa1baec94216ecd","transcriptHash":"ec42a46f3fdc89106db94acadef92fa5af2abc431e79c1af60950dbea4e9f77d"},
+    {"run":6,"arm":"D","replicate":2,"ticket":"f1fd31697a40","start":"2026-12-14T02:12:47.219Z","end":"2026-12-14T02:13:13.139Z","requests":5,"toolCalls":12,"firstInput":5780,"rootInjected":false,"opened":["src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":0,"errors":0,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"13f9ed4c8f7d82c8540518fbae23bb1a99294ec9502de58389e0986fecddbe89","transcriptHash":"5b9ab58c5287542e9afbd7d2ab0e26b0d97244951bdfd64e858b9029bf2ab263"},
+    {"run":7,"arm":"A","replicate":2,"ticket":"ad690848cc8e","start":"2026-12-14T02:13:11.765Z","end":"2026-12-14T02:13:47.736Z","requests":7,"toolCalls":17,"firstInput":8504,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{"docs/verification/codex-v2-parity.md":[36,122,124],"AGENTS.md":[21]},"blocked":1,"errors":2,"build":true,"misses":["P09"],"auto":15,"judge":[0,1,1,1],"score":18,"packetHash":"45cc7b38c73acc4b2fe860f1e548e189e40738c8e66659cdd2b4b2f485e101d0","transcriptHash":"e334e61ee65e90b04702e1ef96a3d9ab0989fa83225dc03978af9c3ce22c5672"},
+    {"run":8,"arm":"B","replicate":2,"ticket":"9e2fb9fc0cfb","start":"2026-12-14T02:13:13.395Z","end":"2026-12-14T02:13:40.172Z","requests":6,"toolCalls":15,"firstInput":5863,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts","tests/codex-compaction.test.ts"],"grepLines":{},"blocked":0,"errors":0,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"9776a20657cbeac81f1801336d6ab47e3365c1cc023320d9bd882ad1ce2b0adb","transcriptHash":"0e65040fa13de1be2ff0ea0201dcdf3cfdb65785fee688cf3fdae65c481a8bcb"},
+    {"run":9,"arm":"D","replicate":3,"ticket":"86e67425dec6","start":"2026-12-14T02:13:40.502Z","end":"2026-12-14T02:14:11.289Z","requests":6,"toolCalls":15,"firstInput":5782,"rootInjected":false,"opened":["src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":1,"errors":1,"build":true,"misses":["P09"],"auto":15,"judge":[0,1,1,1],"score":18,"packetHash":"8041ca301bd5f285af0f46f402a6fdd22f93686e22b889375bd046da34a44611","transcriptHash":"26fce373422576feb1e66dd3546dad10565e0693e68b574ff0ec596370de5ba9"},
+    {"run":10,"arm":"C","replicate":3,"ticket":"3132b1d5fe9c","start":"2026-12-14T02:13:48.001Z","end":"2026-12-14T02:14:19.718Z","requests":6,"toolCalls":15,"firstInput":5801,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":1,"errors":1,"build":true,"misses":["P09"],"auto":15,"judge":[1,1,1,1],"score":19,"packetHash":"6fec6f5cb2d1002792d7953c7b4edd2d2d89590a67eff77c30bf46633b2b2d9d","transcriptHash":"ddaee4bb8fab32c38bce7c2fb9ab0a39bfe622d01d2828eed618f531a9c6a8a1"},
+    {"run":11,"arm":"B","replicate":3,"ticket":"3db2f4602060","start":"2026-12-14T02:14:11.592Z","end":"2026-12-14T02:14:43.693Z","requests":6,"toolCalls":14,"firstInput":5863,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{},"blocked":0,"errors":0,"build":true,"misses":["P09"],"auto":15,"judge":[0,1,1,1],"score":18,"packetHash":"7923377ad917e19f048f788dcd90a7214d33b51ea7f96bb546c80f0d3c2061f6","transcriptHash":"7ea04c82194b27eb6f8658f49f0a6f1be46c4391a76983d71370b150e0042cd2"},
+    {"run":12,"arm":"A","replicate":3,"ticket":"d0f2facbd4e8","start":"2026-12-14T02:14:20.073Z","end":"2026-12-14T02:14:54.093Z","requests":6,"toolCalls":18,"firstInput":8502,"rootInjected":true,"opened":["AGENTS.md","src/index.ts","src/remote-retry.ts","src/remote.ts"],"grepLines":{"AGENTS.md":[21],"docs/verification/codex-v2-parity.md":[36,122,124]},"blocked":1,"errors":2,"build":true,"misses":["P09"],"auto":15,"judge":[0,1,1,1],"score":18,"packetHash":"1af97b51618c5853699b3442f4e59c5dc2c7e3c8f5f4aaef58ffae4330bb5521","transcriptHash":"3e00272e8a8e23cf145aa122f5108970d54a90de0e2fba32d181d5d095040c94"}
+  ]
+}

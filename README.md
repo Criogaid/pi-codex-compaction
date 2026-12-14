@@ -48,7 +48,7 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 
 **与 Codex 的区别。** Codex 在 V2 失败后直接报错。本扩展有意保留 Pi 的文字回退，让 V2 不可用时压缩仍能完成。
 
-**重试。** V2 只在能确认是暂时故障时重发整次请求，例如可重试的 HTTP 状态、明确的网络错误、中途断开的流，以及带有效等待建议的限流和容量故障。`openai-codex-responses` 自己的响应头计时器产生 `DOMException` 的 `TimeoutError`，符合重试条件。标准 `openai-responses` 的 SDK 响应头超时传出 `AbortError`，该错误不会触发重试。两种适配器读取响应体时使用同一套网络错误分类。手动压缩和 Pi 需要重试当前对话的溢出恢复使用完整的 `retry.provider.maxRetries`。达到阈值或回复已完成的自动压缩最多额外重试 2 次。所有场景未设置时默认额外重试 2 次，设为 0 则不重试。用量或额度耗尽等永久错误、无效的压缩结果、取消和切换会话都不会重发。具体规则见 [V2 实现对照](docs/verification/codex-v2-parity.md#4-输出校验重试与失败行为必须分别评价)。
+**重试。** V2 只在能确认是暂时故障时重发整次请求，例如可重试的 HTTP 状态、明确的网络错误、中途断开的流，以及带有效等待建议的限流和容量故障。`openai-codex-responses` 自己的响应头计时器产生 `DOMException` 的 `TimeoutError`，符合重试条件。标准 `openai-responses` 的 SDK 响应头超时传出 `AbortError`，该错误不会触发重试。两种适配器读取响应体时使用同一套网络错误分类。手动压缩和 Pi 需要重试当前对话的溢出恢复使用完整的 `retry.provider.maxRetries`。达到阈值或回复已完成的自动压缩最多额外重试 2 次。所有场景未设置时默认额外重试 2 次，设为 0 则不重试。用量或额度耗尽等永久错误、无效的压缩结果、取消和切换会话都不会重发。
 
 `/compact` 后附加的要求（例如“重点保留尚未完成的任务”）只对文字摘要生效。V2 不接受这些要求，扩展会提示它们被忽略。
 
@@ -150,7 +150,7 @@ pi install git:github.com/Criogaid/pi-codex-compaction
 
 ### 思考等级更新
 
-Codex 把请求级的思考等级当作当前窗口的基线，历史中只记录等级变化。Pi 1.7.0 的 `openai-codex-responses` 已经按这种格式序列化，普通请求和 V2 沿用 Pi 的初始等级和更新。标准 `openai-responses` 启用中途更新时，Pi 使用固定顶层 effort 并逐次写入采样等级。开启 `Codex reasoning effort updates` 后，扩展会在该适配器的普通请求和 V2 请求（含重试）上应用窗口基线和去重规则。规则细节见 [V2 实现对照](docs/verification/codex-v2-parity.md#逐项对照)。
+Codex 把请求级的思考等级当作当前窗口的基线，历史中只记录等级变化。Pi 1.7.0 的 `openai-codex-responses` 已经按这种格式序列化，普通请求和 V2 沿用 Pi 的初始等级和更新。标准 `openai-responses` 启用中途更新时，Pi 使用固定顶层 effort 并逐次写入采样等级。开启 `Codex reasoning effort updates` 后，扩展会在该适配器的普通请求和 V2 请求（含重试）上应用窗口基线和去重规则。
 
 > [!WARNING]
 > 开启前请先卸载独立的 `@criogaid/pi-codex-reasoning-effort` 扩展。两者同时安装时，结果取决于 Pi 加载扩展的顺序：V2 请求可能和普通请求的改写不一致，或者同一请求被改写两次、改变窗口基线。
@@ -196,10 +196,8 @@ Codex 把请求级的思考等级当作当前窗口的基线，历史中只记�
 - **压缩中切换模型。** 压缩不会因此取消，结果仍由开始时的模型生成，与 Pi 原生压缩一致。新模型属于其他后端时，扩展会提示新检查点无法在当前后端重放。
 - **图片读取设置。** Pi 的 `images.blockImages` 同样作用于检查点里保留的原始图片，关闭读取期间生成的新检查点只保存占位文字，之后重新开启也无法恢复。已经压进加密结果的图像信息不受这个设置影响。
 - **粘性路由。** 扩展按 Codex 的规则，在同一轮对话的后续请求和自动压缩中回传服务端下发的 `x-codex-turn-state`。`openai-codex-responses` 模型只在 Pi 的传输设置为 `sse` 时为普通请求回传；Pi 默认的 `auto` 走 WebSocket，不回传。
-- **缓存复用。** 压缩请求会尽量沿用最近一次普通请求的前缀和缓存键。同一次思考等级切换的更新从请求尾部移到助手回复前时，V2 只发送该次切换的一条更新，仍沿用已观察到的前缀和参数。会话、模型、历史、提示词、工具或设置无法匹配，或者无法确认请求尾部能安全替换时，采用 Pi 当次序列化。是否命中由服务端决定。
+- **缓存复用。** 压缩请求会尽量沿用最近一次普通请求的前缀和缓存键。同一次思考等级切换的更新从请求尾部移到助手回复前时，V2 只发送该次切换的一条更新，仍沿用已观察到的前缀和参数。会话、模型、历史、提示词、工具或设置无法匹配，或者无法确认请求尾部能安全替换时，采用 Pi 当次序列化。如果其他扩展只改了工具的隐藏状态，公开的工具信息没有变化，压缩时仍可能复用旧声明。是否命中由服务端决定。
 - **与其他扩展共存。** 扩展不改动 `context` 阶段的消息，其他扩展始终看到 Pi 原生消息。其他扩展删除压缩摘要，或改写得无法对应回原消息时，该次请求不重放加密历史。在 `before_provider_request` 阶段改写请求体的扩展，是否计入复用的前缀取决于加载顺序，可能让压缩请求无法命中普通请求的缓存。
-
-复用条件、加载顺序和已知边界的完整说明见[请求复用验证记录](docs/verification/request-reuse.md)，与 Codex 客户端的逐项对照见 [V2 实现对照](docs/verification/codex-v2-parity.md)。
 
 ## 开发
 
@@ -216,7 +214,7 @@ npm run pack:check
 
 Pi 从 `src/index.ts` 加载 TypeScript 源码。`src/` 内的相对导入写明 `.ts` 后缀，Pi 可以直接找到对应文件。编译时，[TypeScript 配置](tsconfig.json)将这些后缀改写为 `.js`，供 Node 运行测试。`tests/` 内的相对导入保留 `.js` 后缀。编译结果写入 Git 忽略的 `dist/`。
 
-[CI](.github/workflows/ci.yml) 在 Ubuntu 和 Windows 上用 Node 24 验证。变更记录见 [CHANGELOG.md](CHANGELOG.md)，维护规则见 [AGENTS.md](AGENTS.md)。
+[CI](.github/workflows/ci.yml) 在 Ubuntu 和 Windows 上用 Node 24 验证。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 <details>
 <summary><strong>发布流程</strong></summary>
