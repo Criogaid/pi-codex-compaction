@@ -107,7 +107,8 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
         turnState: new TurnStateSlot(),
       });
       assert.ok(ordinaryPayload && typeof ordinaryPayload === "object");
-      const expected = ordinaryPayload as { input: unknown[] };
+      const { max_output_tokens, ...expected } = ordinaryPayload as { input: unknown[]; max_output_tokens?: number };
+      assert.equal(max_output_tokens, api === "openai-responses" ? model.maxTokens : undefined);
       assert.deepEqual(compactPayload, {
         ...expected, input: [...expected.input, { type: "compaction_trigger" }],
       });
