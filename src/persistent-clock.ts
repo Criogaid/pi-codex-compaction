@@ -2,7 +2,7 @@ import { addAbortListener } from "node:events";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { declarationsEqual } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { isObject } from "./protocol.js";
+import { isObject } from "./protocol.ts";
 
 const MAX_SLEEP_DURATION_MS = 43_200_000;
 

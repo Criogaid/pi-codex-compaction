@@ -2,7 +2,7 @@
 
 - Keep runtime modules in `src/`, tests in `tests/`, and shared test fixtures in `tests/helpers.ts`. Use `src/index.ts` as the Pi entrypoint declared in `package.json`.
 - Install dependencies with `npm ci --ignore-scripts`. Run `npm test`, `npm run typecheck`, and `npm run pack:check` before committing implementation changes.
-- Keep local TypeScript imports on `.js` specifiers under `NodeNext`. Compile source and tests to the Git-ignored `dist/` directory for Node's test runner; Pi loads the published TypeScript sources.
+- Use explicit `.ts` extensions for relative imports in `src/` so Pi can resolve the published sources directly. Keep `.js` imports in `tests/`. Under `NodeNext`, use `rewriteRelativeImportExtensions` to emit JavaScript into the Git-ignored `dist/` directory for Node's test runner.
 - Keep the published file list in `package.json`; verify the npm boundary and Pi entrypoint in `tests/package.test.ts`.
 - Write repository documentation in Simplified Chinese. Write code comments, tests, prompts, and maintainer instructions in English.
 - Use the changed functional module as the commit scope. Preserve the upstream attribution in `LICENSE`.

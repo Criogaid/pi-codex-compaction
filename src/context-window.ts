@@ -1,9 +1,9 @@
 // Own Codex's pre-compaction tool-output trimming and its model-visible item estimate.
 // Reference: openai/codex, compact_remote_history.rs and context_manager/history.rs.
-import { type ImageEstimates, RESIZED_IMAGE_BYTES_ESTIMATE } from "./image-budget.js";
-import { isInputImage, isObject, type JsonObject } from "./protocol.js";
-import { historyGroups, type HistoryGroup } from "./history-groups.js";
-import { approximateTokenCount, approximateTokensFromBytes } from "./text-budget.js";
+import { type ImageEstimates, RESIZED_IMAGE_BYTES_ESTIMATE } from "./image-budget.ts";
+import { isInputImage, isObject, type JsonObject } from "./protocol.ts";
+import { historyGroups, type HistoryGroup } from "./history-groups.ts";
+import { approximateTokenCount, approximateTokensFromBytes } from "./text-budget.ts";
 
 const EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95;
 const COMPACTION_ENCRYPTED_BYTES_PER_ESTIMATED_BYTE = 3;

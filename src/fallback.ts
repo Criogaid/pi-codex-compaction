@@ -1,7 +1,7 @@
 // Own summary-model resolution and Pi's native text summarization through the model registry.
 import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { compact, SettingsManager, type ExtensionAPI, type ModelRegistry } from "@earendil-works/pi-coding-agent";
-import type { SummaryModel } from "./fallback-settings.js";
+import type { SummaryModel } from "./fallback-settings.ts";
 
 const REQUEST_TIMEOUT_MS = 300_000;
 const PROVIDER_ABORT_MESSAGE = "Fallback compaction was aborted by the provider";

@@ -4,7 +4,7 @@ import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import lockfile from "proper-lockfile";
-import { isObject, type JsonObject } from "./protocol.js";
+import { isObject, type JsonObject } from "./protocol.ts";
 
 export const COMPACTION_SETTINGS_RELATIVE_PATH = "extensions/pi-codex-compaction/config.json";
 export const DEFAULT_REMOTE_COMPACTION_ENABLED = true;

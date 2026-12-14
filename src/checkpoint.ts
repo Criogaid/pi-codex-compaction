@@ -21,11 +21,11 @@ import {
   PI_COMPACTION_SUMMARY_SUFFIX,
   REMOTE_COMPACTION_PROTOCOL,
   validateCompactionItem,
-} from "./protocol.js";
+} from "./protocol.ts";
 import {
   normalizeUrl,
   type ProviderIdentity,
-} from "./capability.js";
+} from "./capability.ts";
 
 const CHECKPOINT_KIND = "pi-codex-compaction";
 export const CHECKPOINT_VERSION = 1;

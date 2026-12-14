@@ -4,10 +4,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm, parseSkillBlock } from "@earendil-works/pi-coding-agent";
 import { SaxesParser } from "saxes";
-import { historyGroups, inputText, isUserItem, matchesMarkedText, trimWhiteSpace } from "./history-groups.js";
-import type { ImageEstimates } from "./image-budget.js";
-import { isObject, type JsonObject } from "./protocol.js";
-import type { RetainedMessage, RetentionInput } from "./retention.js";
+import { historyGroups, inputText, isUserItem, matchesMarkedText, trimWhiteSpace } from "./history-groups.ts";
+import type { ImageEstimates } from "./image-budget.ts";
+import { isObject, type JsonObject } from "./protocol.ts";
+import type { RetainedMessage, RetentionInput } from "./retention.ts";
 
 const CONTEXT_MARKERS: readonly (readonly [string, string])[] = [
   ["# AGENTS.md instructions", "</INSTRUCTIONS>"],

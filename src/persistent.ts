@@ -1,9 +1,9 @@
 // Codex uses a client-side time budget. The public API returns hosted clock
 // and deadline items that Pi drops between the assistant and local calls.
 import { parseToolCallArguments } from "@earendil-works/pi-ai";
-import { type createClockTools, utcTime } from "./persistent-clock.js";
-import { BUDGET_HOURS, PERSISTENT_INSTRUCTIONS, turnInstructions } from "./persistent-instructions.js";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.js";
+import { type createClockTools, utcTime } from "./persistent-clock.ts";
+import { BUDGET_HOURS, PERSISTENT_INSTRUCTIONS, turnInstructions } from "./persistent-instructions.ts";
+import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
 
 export const PERSISTENT_MODEL = "gpt-6.3-astra";
 export const PERSISTENT_EFFORT = "disabled";

@@ -214,7 +214,9 @@ npm run pack:check
 
 本地加载使用 `pi install .`，Pi 不会替本地包安装依赖，须先完成上面的安装步骤。
 
-源码在 `src/`，入口为 `src/index.ts`，Pi 直接加载 TypeScript 源码；测试在 `tests/`，编译结果写入 Git 忽略的 `dist/`。[CI](.github/workflows/ci.yml) 在 Ubuntu 和 Windows 上用 Node 24 验证。变更记录见 [CHANGELOG.md](CHANGELOG.md)，维护规则见 [AGENTS.md](AGENTS.md)。
+Pi 从 `src/index.ts` 加载 TypeScript 源码。`src/` 内的相对导入写明 `.ts` 后缀，Pi 可以直接找到对应文件。编译时，[TypeScript 配置](tsconfig.json)将这些后缀改写为 `.js`，供 Node 运行测试。`tests/` 内的相对导入保留 `.js` 后缀。编译结果写入 Git 忽略的 `dist/`。
+
+[CI](.github/workflows/ci.yml) 在 Ubuntu 和 Windows 上用 Node 24 验证。变更记录见 [CHANGELOG.md](CHANGELOG.md)，维护规则见 [AGENTS.md](AGENTS.md)。
 
 <details>
 <summary><strong>发布流程</strong></summary>

@@ -1,6 +1,6 @@
 // Own Codex's history item groups and the marked-text matching that contextual fragments share.
 // Reference: openai/codex, compact_remote_history.rs and context-fragments/src/fragment.rs.
-import type { JsonObject } from "./protocol.js";
+import type { JsonObject } from "./protocol.ts";
 
 const RESIZE_NOTICE_MARKERS = ["<image_resize_notice>", "</image_resize_notice>"] as const;
 

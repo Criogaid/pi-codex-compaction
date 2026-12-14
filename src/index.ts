@@ -13,15 +13,15 @@ import {
   type SessionProjection,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { prepareRetention, userItemOrigins } from "./retention-input.js";
-import { buildReplacementHistory } from "./retention.js";
+import { prepareRetention, userItemOrigins } from "./retention-input.ts";
+import { buildReplacementHistory } from "./retention.ts";
 import {
   capableModel,
   sameBackend,
   sameProvider,
   type CapableModel,
   type ProviderIdentity,
-} from "./capability.js";
+} from "./capability.ts";
 import {
   type CheckpointResolution,
   type CodexCheckpointDetails,
@@ -38,23 +38,23 @@ import {
   prepareCheckpointLayer,
   resolveLatestCheckpoint,
   restoreSystemUpdates,
-} from "./checkpoint.js";
-import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.js";
-import { hideClockTools } from "./persistent-clock.js";
-import { registerPersistentCommand } from "./persistent-session.js";
-import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.js";
-import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.js";
-import { compactionRetryLimit } from "./remote-retry.js";
-import { requestFallbackCompaction, type FallbackCompactionRequest } from "./fallback.js";
+} from "./checkpoint.ts";
+import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.ts";
+import { hideClockTools } from "./persistent-clock.ts";
+import { registerPersistentCommand } from "./persistent-session.ts";
+import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.ts";
+import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.ts";
+import { compactionRetryLimit } from "./remote-retry.ts";
+import { requestFallbackCompaction, type FallbackCompactionRequest } from "./fallback.ts";
 import {
   COMPACTION_SETTINGS_RELATIVE_PATH,
   DEFAULT_REASONING_EFFORT_UPDATES_ENABLED,
   loadCompactionSettings,
   type CompactionConfiguration,
-} from "./fallback-settings.js";
-import { registerCompactionCommand } from "./fallback-command.js";
-import { compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs, type RequestSnapshots } from "./request-snapshot.js";
-import { type TurnStateSlot, TurnStateTracker } from "./turn-state.js";
+} from "./fallback-settings.ts";
+import { registerCompactionCommand } from "./fallback-command.ts";
+import { compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs, type RequestSnapshots } from "./request-snapshot.ts";
+import { type TurnStateSlot, TurnStateTracker } from "./turn-state.ts";
 
 const STATUS_KEY = "codex-compaction";
 const COMPLETION_ENTRY_TYPE = "pi-codex-compaction-completed";

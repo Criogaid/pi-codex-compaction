@@ -3,8 +3,8 @@
 // in-turn compactions, and clear it at turn settlement, model switch, or session change.
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
-import { CODEX_API } from "./protocol.js";
+import { sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.ts";
+import { CODEX_API } from "./protocol.ts";
 
 const TURN_STATE_HEADER = "x-codex-turn-state";
 

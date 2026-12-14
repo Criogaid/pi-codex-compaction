@@ -2,7 +2,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Api } from "@earendil-works/pi-ai";
 import type { SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
-import { CODEX_API, isObject } from "./protocol.js";
+import { CODEX_API, isObject } from "./protocol.ts";
 
 const DEFAULT_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 60_000;

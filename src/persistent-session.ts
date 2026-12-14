@@ -1,13 +1,13 @@
 // Own the session-only Persistent toggle, provider stream subscription and footer timer.
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ProviderStreamEvent } from "@earendil-works/pi-coding-agent";
-import type { CodexCheckpointDetails } from "./checkpoint.js";
-import { hasCodexWebSocketBaseline } from "./effort-updates.js";
-import { createPersistentFooter } from "./persistent-footer.js";
-import { createClockTools } from "./persistent-clock.js";
-import { BUDGET_HOURS, REFRESH_HOURS } from "./persistent-instructions.js";
-import { PERSISTENT_MODEL, captureOutput, responseAnchor, type ClockTool, type CodexRecord, type CodexSample, type PersistentHistory, type PersistentRequest } from "./persistent.js";
-import { isObject, isObjectArray, type JsonObject } from "./protocol.js";
+import type { CodexCheckpointDetails } from "./checkpoint.ts";
+import { hasCodexWebSocketBaseline } from "./effort-updates.ts";
+import { createPersistentFooter } from "./persistent-footer.ts";
+import { createClockTools } from "./persistent-clock.ts";
+import { BUDGET_HOURS, REFRESH_HOURS } from "./persistent-instructions.ts";
+import { PERSISTENT_MODEL, captureOutput, responseAnchor, type ClockTool, type CodexRecord, type CodexSample, type PersistentHistory, type PersistentRequest } from "./persistent.ts";
+import { isObject, isObjectArray, type JsonObject } from "./protocol.ts";
 
 const MINUTE_MS = 60_000;
 const MINUTES_PER_HOUR = 60;

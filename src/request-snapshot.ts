@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage, getSystemMessageText, type Context, type Message, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
 import { convertToLlm, type BuildSystemPromptOptions, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.js";
-import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.js";
-import { isUserItem } from "./history-groups.js";
-import { hideClockTools } from "./persistent-clock.js";
-import { BLOCKED_IMAGE_TEXT, CodexCompactionProtocolError, type CompactionPayload, isObject, isObjectArray, type JsonObject } from "./protocol.js";
-import { contextUserItems, UNMATCHED_USER_ITEMS, userItemOrigins } from "./retention-input.js";
+import { RESPONSES_APIS, sameBackend, sameModel, type CapableModel, type ProviderIdentity } from "./capability.ts";
+import { type CodexCheckpointDetails, fingerprintMessage, projectCheckpointRequest, withoutSystemMessages } from "./checkpoint.ts";
+import { isUserItem } from "./history-groups.ts";
+import { hideClockTools } from "./persistent-clock.ts";
+import { BLOCKED_IMAGE_TEXT, CodexCompactionProtocolError, type CompactionPayload, isObject, isObjectArray, type JsonObject } from "./protocol.ts";
+import { contextUserItems, UNMATCHED_USER_ITEMS, userItemOrigins } from "./retention-input.ts";
 
 /**
  * These Pi 1.5.0 settings affect presentation, so their changes preserve the wire snapshot.

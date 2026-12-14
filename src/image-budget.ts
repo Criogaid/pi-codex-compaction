@@ -2,8 +2,8 @@
 // Decode serially; cancellation is checked between decodes because Pi exposes no decode abort hook.
 import { createHash } from "node:crypto";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
-import { isInputImage, type JsonObject } from "./protocol.js";
-import { approximateBytesForTokens } from "./text-budget.js";
+import { isInputImage, type JsonObject } from "./protocol.ts";
+import { approximateBytesForTokens } from "./text-budget.ts";
 
 export const RESIZED_IMAGE_BYTES_ESTIMATE = 7_373;
 const ORIGINAL_IMAGE_PATCH_SIZE_PX = 32;

@@ -1,10 +1,10 @@
 // Own Codex V2 retention for Pi message items, including its enabled image-budget policy.
 // Reference: openai/codex, compact_remote_v2.rs and compact_remote_v2_media.rs.
-import { itemTokenCount } from "./context-window.js";
-import type { HistoryGroup } from "./history-groups.js";
-import type { ImageEstimates } from "./image-budget.js";
-import { isInputImage, type JsonObject } from "./protocol.js";
-import { approximateTokenCount, approximateTokensFromBytes, truncateTextToTokenBudget } from "./text-budget.js";
+import { itemTokenCount } from "./context-window.ts";
+import type { HistoryGroup } from "./history-groups.ts";
+import type { ImageEstimates } from "./image-budget.ts";
+import { isInputImage, type JsonObject } from "./protocol.ts";
+import { approximateTokenCount, approximateTokensFromBytes, truncateTextToTokenBudget } from "./text-budget.ts";
 
 export const RETAINED_MESSAGE_TOKEN_BUDGET = 64_000;
 const IMAGE_OPEN_TAG = "<image>";

@@ -1,7 +1,7 @@
 // Own the optional Codex reasoning-effort rewrite of a finished OpenAI Responses payload.
 import type { Api } from "@earendil-works/pi-ai";
-import { CODEX_API, isCompactionType, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.js";
-import { applyPersistentReasoning, PERSISTENT_EFFORT, responseAnchor, type CodexRequest, type PersistentRequest } from "./persistent.js";
+import { CODEX_API, isCompactionType, isObject, type JsonObject, PI_COMPACTION_SUMMARY_PREFIX, PI_COMPACTION_SUMMARY_SUFFIX } from "./protocol.ts";
+import { applyPersistentReasoning, PERSISTENT_EFFORT, responseAnchor, type CodexRequest, type PersistentRequest } from "./persistent.ts";
 
 export type ReasoningMode = "pi" | "codex" | PersistentRequest;
 

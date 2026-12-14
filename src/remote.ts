@@ -2,15 +2,15 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model, ProviderHeaders, ThinkingBudgets, Usage } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
-import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel, type ProviderIdentity } from "./capability.js";
-import { trimToolOutputsToContextWindow } from "./context-window.js";
-import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.js";
-import { estimateImages, type ImageEstimates } from "./image-budget.js";
-import { contextUserItems, type UserItemOrigin } from "./retention-input.js";
-import { CodexCompactionProtocolError, type CompactionPayload, createCompactionCollector, isObject, isObjectArray, type JsonObject, normalizeCompactionEvent, prepareRemoteCompactionPayload, withoutInputImages } from "./protocol.js";
-import { applyProviderRequest, type ProviderRequestSnapshot } from "./request-snapshot.js";
-import { CompactionAttempt, waitForCompactionRetry } from "./remote-retry.js";
-import { applyTurnStateHeader, type TurnStateSlot } from "./turn-state.js";
+import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel, type ProviderIdentity } from "./capability.ts";
+import { trimToolOutputsToContextWindow } from "./context-window.ts";
+import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.ts";
+import { estimateImages, type ImageEstimates } from "./image-budget.ts";
+import { contextUserItems, type UserItemOrigin } from "./retention-input.ts";
+import { CodexCompactionProtocolError, type CompactionPayload, createCompactionCollector, isObject, isObjectArray, type JsonObject, normalizeCompactionEvent, prepareRemoteCompactionPayload, withoutInputImages } from "./protocol.ts";
+import { applyProviderRequest, type ProviderRequestSnapshot } from "./request-snapshot.ts";
+import { CompactionAttempt, waitForCompactionRetry } from "./remote-retry.ts";
+import { applyTurnStateHeader, type TurnStateSlot } from "./turn-state.ts";
 
 const REMOTE_COMPACTION_FEATURE = "remote_compaction_v2";
 const REQUEST_TIMEOUT_MS = 300_000;

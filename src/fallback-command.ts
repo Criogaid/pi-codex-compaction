@@ -2,7 +2,7 @@
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { getSelectListTheme, getSettingsListTheme, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Container, fuzzyFilter, Input, SelectList, type SettingItem, SettingsList, Text } from "@earendil-works/pi-tui";
-import { type CompactionConfiguration, loadCompactionSettings, type SummaryModel } from "./fallback-settings.js";
+import { type CompactionConfiguration, loadCompactionSettings, type SummaryModel } from "./fallback-settings.ts";
 
 const COMMAND_NAME = "codex-compaction";
 const REMOTE_LABEL = "Remote Compaction V2";
