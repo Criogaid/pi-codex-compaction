@@ -39,7 +39,7 @@ test("rejects a compaction output item that arrives after response.completed", (
 test("normalizes a successful Codex response.done alias before collection", () => {
   const collector = createCompactionCollector();
   collector.observe(done);
-  collector.observe(normalizeCompactionEvent(CODEX_API, {
+  collector.observe(normalizeCompactionEvent(CODEX_API, "sse", {
     type: "response.done", response: { status: "completed", output: [item] },
   }));
   assert.deepEqual(collector.finish(), item);
@@ -51,13 +51,13 @@ test("keeps a content-filtered Codex response.done event raw", () => {
     response: { status: "incomplete", incomplete_details: { reason: "content_filter" } },
   };
   const expected = structuredClone(event);
-  assert.deepEqual(normalizeCompactionEvent(CODEX_API, event), expected);
+  assert.deepEqual(normalizeCompactionEvent(CODEX_API, "sse", event), expected);
 });
 
 test("standard Responses keeps collecting after response.done", () => {
   const collector = createCompactionCollector();
   collector.observe(done);
-  collector.observe(normalizeCompactionEvent("openai-responses", {
+  collector.observe(normalizeCompactionEvent("openai-responses", "sse", {
     type: "response.done", response: { status: "completed", output: [item] },
   }));
   assert.equal(collector.completed, false);
@@ -69,7 +69,7 @@ for (const status of ["incomplete", "failed", "cancelled", "in_progress"]) {
   test(`rejects a stream ending with Codex response.done status ${status}`, () => {
     const collector = createCompactionCollector();
     collector.observe(done);
-    collector.observe(normalizeCompactionEvent(CODEX_API, { type: "response.done", response: { status } }));
+    collector.observe(normalizeCompactionEvent(CODEX_API, "sse", { type: "response.done", response: { status } }));
     assert.throws(() => collector.finish(), CodexCompactionProtocolError);
   });
 
@@ -84,7 +84,7 @@ for (const status of ["incomplete", "failed", "cancelled", "in_progress"]) {
 test("rejects a stream ending with a bare Codex response.done", () => {
   const collector = createCompactionCollector();
   collector.observe(done);
-  collector.observe(normalizeCompactionEvent(CODEX_API, { type: "response.done" }));
+  collector.observe(normalizeCompactionEvent(CODEX_API, "sse", { type: "response.done" }));
   assert.throws(() => collector.finish(), CodexCompactionProtocolError);
 });
 

@@ -22,10 +22,13 @@ export interface SummaryModel {
   readonly thinkingLevel: string;
 }
 
-export interface CompactionConfiguration {
+export interface CompactionSwitches {
   readonly remoteCompactionEnabled: boolean;
   /** Rewrite ordinary and V2 requests with Codex's sparse reasoning-effort updates. */
   readonly reasoningEffortUpdatesEnabled: boolean;
+}
+
+export interface CompactionConfiguration extends CompactionSwitches {
   readonly summaryModel: SummaryModel | undefined;
 }
 
@@ -190,7 +193,11 @@ export async function loadCompactionSettings(path: string) {
   const { configuration, rawSummaryModel } = parsed;
   return {
     configuration,
-    async save(selection: Partial<CompactionConfiguration>): Promise<void> {
+    async save(selection: Partial<CompactionConfiguration>): Promise<CompactionSwitches> {
+      const switches = {
+        remoteCompactionEnabled: selection.remoteCompactionEnabled ?? configuration.remoteCompactionEnabled,
+        reasoningEffortUpdatesEnabled: selection.reasoningEffortUpdatesEnabled ?? configuration.reasoningEffortUpdatesEnabled,
+      };
       const summaryModel = "summaryModel" in selection ? selection.summaryModel : rawSummaryModel?.value;
       await withFileMutationQueue(path, async () => {
         await mkdir(dirname(path), { recursive: true });
@@ -198,8 +205,8 @@ export async function loadCompactionSettings(path: string) {
           const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
           const bytes = Buffer.from(`${JSON.stringify({
             version: SETTINGS_VERSION,
-            remoteCompaction: { enabled: selection.remoteCompactionEnabled ?? configuration.remoteCompactionEnabled },
-            reasoningEffortUpdates: { enabled: selection.reasoningEffortUpdatesEnabled ?? configuration.reasoningEffortUpdatesEnabled },
+            remoteCompaction: { enabled: switches.remoteCompactionEnabled },
+            reasoningEffortUpdates: { enabled: switches.reasoningEffortUpdatesEnabled },
             ...(summaryModel === undefined ? {} : { summaryModel }),
           }, null, 2)}\n`);
           if (bytes.length > MAX_SETTINGS_BYTES) throw new Error(`Compaction settings must not exceed ${MAX_SETTINGS_BYTES} bytes`);
@@ -224,6 +231,7 @@ export async function loadCompactionSettings(path: string) {
           }
         });
       });
+      return switches;
     },
   };
 }

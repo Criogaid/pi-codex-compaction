@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAssistantMessageEventStream, type AssistantMessage, type Model, type Provider, type SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Model, type Provider, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { requestRemoteCompaction } from "../src/remote.js";
 import { TurnStateSlot } from "../src/turn-state.js";
-import { assertTrimmedOutput, mockFetch, testRegistry } from "./helpers.js";
+import { assertTrimmedOutput, codexWebSocketPayload, mockFetch, testRegistry } from "./helpers.js";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "../src/protocol.js";
 import { prepareRetention } from "../src/retention-input.js";
 import { buildReplacementHistory } from "../src/retention.js";
@@ -28,7 +28,7 @@ function response() {
 }
 function request(modelRegistry: Awaited<ReturnType<typeof testRegistry>>) {
   return { modelRegistry, model, context: { messages: [{ role: "user" as const, content: "current", timestamp: 1 }] },
-    reasoning: "high" as const, reasoningMode: "pi" as const, sessionId: "session",
+    reasoning: "high" as const, reasoningMode: "pi" as const, sessionId: "session", transport: "auto" as const,
     signal: new AbortController().signal, turnState: new TurnStateSlot(), maxRetries: 2 };
 }
 
@@ -104,38 +104,87 @@ test("rejects a prior checkpoint when authentication changes the endpoint", asyn
   assert.equal(sent, false);
 });
 
-test("accepts header-only auth and provider-owned event streams", async () => {
-  const codexModel = { ...model, api: "openai-codex-responses" as const };
-  const eventProvider: Provider = {
-    ...provider, getModels: () => [codexModel],
-    streamSimple(preparedModel, _context, options) {
+function eventProvider(
+  target: Model<Api>,
+  respond: (options: SimpleStreamOptions, message: AssistantMessage) => Promise<void>,
+): Provider {
+  return {
+    ...provider, getModels: () => [target],
+    streamSimple(prepared, _context, options) {
+      assert.ok(options);
       const stream = createAssistantMessageEventStream();
       const message: AssistantMessage = {
-        role: "assistant", content: [], api: preparedModel.api, provider: preparedModel.provider, model: preparedModel.id,
+        role: "assistant", content: [], api: prepared.api, provider: prepared.provider, model: prepared.id,
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         stopReason: "stop", timestamp: 1,
       };
-      void (async () => {
-        try {
-          assert.equal(options?.apiKey, undefined);
-          assert.equal(options?.headers?.cookie, "fixture-cookie");
-          assert.equal(options?.transport, "sse");
-          await options?.onPayload?.({ model: preparedModel.id, input: [] }, preparedModel);
-          const item = { type: "compaction", encrypted_content: "provider-opaque" };
-          await options?.onProviderStreamEvent?.({ type: "response.output_item.done", item }, preparedModel);
-          await options?.onProviderStreamEvent?.({ type: "response.completed" }, preparedModel);
-          stream.push({ type: "done", reason: "stop", message });
-          stream.end(message);
-        } catch (error) {
-          const failed: AssistantMessage = { ...message, stopReason: "error", errorMessage: String(error) };
-          stream.push({ type: "error", reason: "error", error: failed });
-          stream.end(failed);
-        }
-      })();
+      void respond(options, message).then(() => {
+        stream.push({ type: "done", reason: "stop", message });
+        stream.end(message);
+      }, (error: unknown) => {
+        const failed: AssistantMessage = { ...message, stopReason: "error", errorMessage: String(error) };
+        stream.push({ type: "error", reason: "error", error: failed });
+        stream.end(failed);
+      });
       return stream;
     },
   };
-  const registry = await testRegistry(eventProvider, async () => ({ auth: { headers: { cookie: "fixture-cookie" } } }));
+}
+
+for (const [fault, attempts] of [
+  [{ type: "error", error: { code: "previous_response_not_found" } }, 2],
+  [{ type: "error", code: "websocket_connection_limit_reached" }, 2],
+  [{ type: "response.failed", response: { error: { code: "previous_response_not_found" } } }, 2],
+  [{ type: "provider_transport_failure" }, 2],
+  [{ type: "error", error: { code: "invalid_request_error" } }, 1],
+] as const) {
+  test(`a provider-owned Responses stream handles ${JSON.stringify(fault)} within the V2 budget`, async () => {
+    const sent: JsonObject[] = [];
+    const registry = await testRegistry(eventProvider(model, async (options, message) => {
+      assert.equal(options.maxRetries, 0);
+      assert.equal(options.transport, "websocket-cached");
+      const body = await options.onPayload?.(codexWebSocketPayload({
+        model: model.id, reasoning: { effort: "high" },
+        input: [{ role: "user", content: "start" }, { type: "configuration_update", reasoning: { effort: "xhigh" } },
+          { role: "assistant", content: "reply" }],
+      }), model);
+      assert.ok(isObject(body));
+      sent.push(structuredClone(body));
+      if (sent.length === 1) {
+        if (fault.type === "provider_transport_failure") {
+          message.diagnostics = [{ ...fault, timestamp: 1, details: { configuredTransport: options.transport } }];
+        } else {
+          await options.onProviderStreamEvent?.(fault, model);
+        }
+        throw new Error("Provider stream failed");
+      }
+      await options.onProviderStreamEvent?.({ type: "response.output_item.done",
+        item: { type: "compaction", encrypted_content: "socket-opaque" } }, model);
+      await options.onProviderStreamEvent?.({ type: "response.done", response: { status: "completed" } }, model);
+    }));
+    const result = requestRemoteCompaction({ ...request(registry), reasoningMode: "codex", transport: "websocket-cached",
+      maxRetries: 1, maxRetryDelayMs: 1 });
+    if (attempts === 1) await assert.rejects(result, /Provider stream failed/);
+    else {
+      assert.equal((await result).item.encrypted_content, "socket-opaque");
+      assert.deepEqual(sent[0].reasoning, { effort: "high" });
+      assert.deepEqual(sent[1], sent[0]);
+    }
+    assert.equal(sent.length, attempts);
+  });
+}
+
+test("accepts header-only auth and provider-owned event streams", async () => {
+  const codexModel = { ...model, api: "openai-codex-responses" as const };
+  const registry = await testRegistry(eventProvider(codexModel, async (options) => {
+    assert.equal(options.apiKey, undefined);
+    assert.equal(options.headers?.cookie, "fixture-cookie");
+    assert.equal(options.transport, "sse");
+    await options.onPayload?.({ model: codexModel.id, input: [] }, codexModel);
+    const item = { type: "compaction", encrypted_content: "provider-opaque" };
+    await options.onProviderStreamEvent?.({ type: "response.output_item.done", item }, codexModel);
+    await options.onProviderStreamEvent?.({ type: "response.completed" }, codexModel);
+  }), async () => ({ auth: { headers: { cookie: "fixture-cookie" } } }));
   using _fetchScope = mockFetch(async () => { assert.fail("Custom provider owns its transport"); });
   const result = await requestRemoteCompaction({ ...request(registry), model: codexModel });
   assert.equal(result.item.encrypted_content, "provider-opaque");

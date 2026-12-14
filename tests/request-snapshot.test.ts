@@ -5,7 +5,7 @@ import type { Model, Tool, UserMessage, SystemMessage } from "@earendil-works/pi
 import { createGrammarToolInputProperties } from "@earendil-works/pi-ai/api/constrained-sampling";
 import { convertResponsesMessages, convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { getDeclaredTools, normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import type { CapableModel } from "../src/capability.js";
+import { capableModel } from "../src/capability.js";
 import { checkpointMarker, createCheckpointDetails, fallbackSummary, fingerprintMessage } from "../src/checkpoint.js";
 import { applyProviderRequest, compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs } from "../src/request-snapshot.js";
 import { isObject, type JsonObject } from "../src/protocol.js";
@@ -16,10 +16,8 @@ const model: Model<"openai-responses"> = {
   baseUrl: "https://codex-gateway.example/v1", reasoning: true, input: ["text", "image"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100_000, maxTokens: 10_000,
 };
-const target: CapableModel = {
-  model, identity: { provider: model.provider, api: model.api, modelId: model.id,
-    baseUrl: model.baseUrl, endpoint: `${model.baseUrl}/responses` },
-};
+const target = capableModel(model);
+assert.ok(target);
 const tools: Tool[] = [{ name: "read", description: "Read", parameters: { type: "object", properties: {} } }];
 const user = (content = "source", timestamp = 1): UserMessage => ({ role: "user", content, timestamp });
 const system = (content = "canonical prompt", timestamp = 0): SystemMessage => ({ role: "system", content, timestamp });
@@ -471,7 +469,8 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       parameters: { type: "object", properties: { input: { type: "string" } }, required: ["input"] },
       constrainedSampling: { type: "grammar", variants: { openai_regex: "ping" } } };
     const grammarModel = { ...model, api, compat: { supportsOpenAIGrammarTools: true } };
-    const grammarTarget: CapableModel = { model: grammarModel, identity: { ...target.identity, api } };
+    const grammarTarget = capableModel(grammarModel);
+    assert.ok(grammarTarget);
     const callId = "grammar-call|ctc_history";
     const assistant: AgentMessage = { role: "assistant", content: [{ type: "toolCall", id: callId, name: grammar.name, arguments: { input: "ping" } }],
       api, provider: model.provider, model: model.id, stopReason: "toolUse", timestamp: 2,

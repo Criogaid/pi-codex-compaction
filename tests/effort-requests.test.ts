@@ -255,7 +255,7 @@ for (const requestKind of ["chat", "V2"] as const) {
           await requestRemoteCompaction({
             modelRegistry: registry, model: fixture.model, reasoning: level, reasoningMode: "codex",
             context: { messages: convertToLlm(session.sessionManager.buildSessionContext().messages) },
-            sessionId: session.sessionManager.getSessionId(), signal: AbortSignal.timeout(5_000), maxRetries: 0,
+            sessionId: session.sessionManager.getSessionId(), transport: "sse", signal: AbortSignal.timeout(5_000), maxRetries: 0,
             turnState: new TurnStateSlot(),
           });
         } else {

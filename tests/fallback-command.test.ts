@@ -37,7 +37,7 @@ async function fixture(choices: readonly Choice[], availableModel: Model<"openai
   const pi = {
     registerCommand(name: string, command: Command) { commands.set(name, command); },
   } as ExtensionAPI;
-  registerCompactionCommand(pi, settingsPath, (enabled) => effortChanges.push(enabled));
+  registerCompactionCommand(pi, settingsPath, ({ reasoningEffortUpdatesEnabled }) => effortChanges.push(reasoningEffortUpdatesEnabled));
   const rejectCompletion = () => { throw new Error("The settings command must not request a completion"); };
   const provider: Provider<"openai-responses"> = {
     id: "cheap", name: "Cheap provider", baseUrl: model.baseUrl, auth: {} as Provider["auth"],

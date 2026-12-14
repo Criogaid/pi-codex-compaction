@@ -101,7 +101,7 @@ async function fixture(api: ResponsesApi, resolve?: () => Promise<AuthResult | u
   const urls: string[] = [];
   let prepared = 0;
   const request: RemoteCompactionRequest = {
-    modelRegistry: registry, model, context, reasoning: "low", reasoningMode: "pi", sessionId: "retry-session",
+    modelRegistry: registry, model, context, reasoning: "low", reasoningMode: "pi", sessionId: "retry-session", transport: "sse",
     signal: new AbortController().signal, maxRetries: 2, maxRetryDelayMs: 1,
     turnState: new TurnStateSlot(),
     onPrepared: () => { prepared += 1; },
@@ -206,7 +206,7 @@ test("only Codex Responses reads past an SSE error name carrying a progress even
   }
 });
 
-test("uses response.done as a terminal event only on Codex Responses", async () => {
+test("SSE uses response.done as a terminal event only on Codex Responses", async () => {
   const events = [partialDone,
     { type: "response.done", response: { id: "resp-alias", status: "completed", output: [partialItem],
       usage: { input_tokens: 23, output_tokens: 1, total_tokens: 24 } } },

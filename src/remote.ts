@@ -1,6 +1,6 @@
 // Own V2 request adaptation; Pi's model registry owns authentication and provider dispatch.
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model, ProviderHeaders, ThinkingBudgets, Usage } from "@earendil-works/pi-ai";
+import type { Api, Context, Model, ProviderHeaders, ThinkingBudgets, Transport, Usage } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { capableModel, deriveEndpoint, normalizeUrl, sameBackend, sameModel, type ProviderIdentity } from "./capability.ts";
 import { trimToolOutputsToContextWindow } from "./context-window.ts";
@@ -39,6 +39,8 @@ export interface RemoteCompactionRequest {
   context: Context;
   reasoning: ThinkingLevel;
   sessionId: string;
+  transport: Transport;
+  websocketConnectTimeoutMs?: number;
   thinkingBudgets?: ThinkingBudgets;
   /** Apply the current Pi image policy to both fresh input and replayed opaque checkpoint history. */
   blockImages?: boolean;
@@ -73,24 +75,23 @@ export interface RemoteCompactionResponse {
   contextual: boolean[];
 }
 
-function compactionHeaders(headers: ProviderHeaders, modelHeaders: Model<Api>["headers"], turnState?: string): ProviderHeaders {
+/** Negotiate the same features on the initial chat handshake and every V2 attempt. */
+export function applyCompactionHeaders(headers: ProviderHeaders, modelHeaders: Model<Api>["headers"]): void {
   const defaults: ProviderHeaders = {
     "x-codex-exclude": "tools,usage.attribution",
     "x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
   };
-  // Pi merges model headers after this hook. Explicit empty values and auth deletions also opt out.
+  // Adapters also apply model headers. Explicit empty values and auth deletions opt out.
   for (const source of [modelHeaders, headers]) {
     for (const name in source) delete defaults[name.toLowerCase()];
   }
-  const merged = { ...defaults, ...headers };
-  const existingKey = Object.keys(merged).find((key) => key.toLowerCase() === "x-codex-beta-features");
-  const features = new Set(((existingKey ? merged[existingKey] : "") ?? "")
+  Object.assign(headers, defaults);
+  const existingKey = Object.keys(headers).find((key) => key.toLowerCase() === "x-codex-beta-features");
+  const features = new Set(((existingKey ? headers[existingKey] : "") ?? "")
     .split(",").map((feature) => feature.trim()).filter(Boolean));
   features.add(REMOTE_COMPACTION_FEATURE);
-  if (existingKey && existingKey !== "x-codex-beta-features") delete merged[existingKey];
-  merged["x-codex-beta-features"] = [...features].join(",");
-  applyTurnStateHeader(merged, turnState);
-  return merged;
+  if (existingKey && existingKey !== "x-codex-beta-features") delete headers[existingKey];
+  headers["x-codex-beta-features"] = [...features].join(",");
 }
 
 function parseCompactionPayload(
@@ -112,11 +113,10 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
   const configured = capableModel(model);
   if (!configured) throw new CodexCompactionProtocolError("Model is not configured for remote compaction");
   const { turnState, maxRetries } = request;
-  let prepared: (Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly body: CompactionPayload }) | undefined;
+  const transport = configured.transport === "provider" ? request.transport : "sse";
+  let prepared: (Pick<RemoteCompactionResponse, "promptInput" | "images" | "contextual"> & { readonly wire: unknown }) | undefined;
   let identity: ProviderIdentity | undefined;
   const baseFetch = globalThis.fetch;
-  // The stored body stays Pi's serialization: the rewrite marks its own result, but a copy would be rewritten again.
-  const wire = (body: CompactionPayload) => applyRequestReasoning(body, model.api, request.reasoningMode);
   for (let retry = 0; ; retry++) {
     request.signal.throwIfAborted();
     const attempt = new CompactionAttempt(model.api);
@@ -157,16 +157,21 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
     try {
       const stream = request.modelRegistry.streamSimple(model, structuredClone(context), {
         signal: request.signal,
-        // Pi pools WebSockets without comparing handshake headers; V2 needs its feature header on every request.
-        transport: "sse",
+        transport,
+        websocketConnectTimeoutMs: transport === "sse" ? undefined : request.websocketConnectTimeoutMs,
         reasoning: request.reasoning === "off" ? undefined : request.reasoning,
         thinkingBudgets: request.thinkingBudgets,
         sessionId: request.sessionId,
         timeoutMs: REQUEST_TIMEOUT_MS,
-        // Only the outer V2 loop retries; provider HTTP retries would multiply the global budget.
+        // The V2 loop owns the whole-request retry budget.
         maxRetries: 0,
         maxRetryDelayMs: request.maxRetryDelayMs,
-        transformHeaders: (headers) => compactionHeaders(headers, model.headers, turnState.value),
+        transformHeaders: (headers) => {
+          const merged = { ...headers };
+          applyCompactionHeaders(merged, model.headers);
+          applyTurnStateHeader(merged, turnState.value);
+          return merged;
+        },
         fetch: routedFetch,
         onPayload: async (payload, preparedModel) => {
           try {
@@ -190,7 +195,7 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
               }
               // Re-authenticate each attempt, but never let a new serialization change the compacted input.
               request.onPrepared?.();
-              return wire(structuredClone(prepared.body));
+              return structuredClone(prepared.wire);
             }
             const parsed = parseCompactionPayload(payload, request.providerRequest);
             const applied = applyProviderRequest(parsed, resolved, request.providerRequest,
@@ -229,9 +234,12 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
             }
             const sent = body.input.slice(0, -1);
             const contextual = sent.map((item) => contextItems.has(item));
-            prepared = { promptInput: structuredClone(sent), images: estimates, contextual, body: structuredClone(body) };
+            // Preserve the final wire projection. Cloning before rewriting loses provider-only
+            // metadata and can pin a different initial effort on a retry.
+            const wire = applyRequestReasoning(body, model.api, request.reasoningMode);
+            prepared = { promptInput: structuredClone(sent), images: estimates, contextual, wire: structuredClone(wire) };
             request.onPrepared?.();
-            return wire(body);
+            return wire;
           } catch (error) {
             attempt.blockRetry(error);
             throw error;
@@ -239,8 +247,9 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
         },
         onProviderStreamEvent: (rawEvent) => {
           request.signal.throwIfAborted();
-          const event = normalizeCompactionEvent(model.api, rawEvent);
-          const transient = attempt.observeEvent(event);
+          const activeTransport = fetched ? "sse" : transport;
+          const event = normalizeCompactionEvent(model.api, activeTransport, rawEvent);
+          const transient = attempt.observeEvent(event, activeTransport);
           if (transient) throw transient;
           try {
             collector.observe(event);
@@ -252,7 +261,10 @@ export async function requestRemoteCompaction(request: RemoteCompactionRequest):
       });
       for await (const event of stream) {
         request.signal.throwIfAborted();
-        if (event.type === "error") throw new Error(event.error.errorMessage ?? "Codex compaction request failed");
+        if (event.type === "error") {
+          if (prepared && !fetched && transport !== "sse") attempt.observeProviderError(event.error);
+          throw new Error(event.error.errorMessage ?? "Codex compaction request failed");
+        }
         if (event.type === "done") usage = event.message.usage;
       }
       request.signal.throwIfAborted();

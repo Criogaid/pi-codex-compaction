@@ -7,6 +7,8 @@ import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { closeOpenAICodexWebSocketSessions } from "@earendil-works/pi-ai/api/openai-codex-responses";
+import { convertResponsesMessages } from "@earendil-works/pi-ai/api/openai-responses-shared";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { capableModel } from "../src/capability.js";
 import { isObject, isObjectArray, type JsonObject } from "../src/protocol.js";
 import { compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs } from "../src/request-snapshot.js";
@@ -53,6 +55,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
     });
     await requestRemoteCompaction({
       modelRegistry, model, context, reasoning: "low", reasoningMode: "pi", sessionId,
+      transport: "sse",
       signal: AbortSignal.timeout(5_000), maxRetries: 1, turnState: new TurnStateSlot(),
     });
     assert.deepEqual(observed.map((headers) => headers.get("x-codex-exclude")), ["tools", null]);
@@ -99,6 +102,7 @@ for (const api of ["openai-responses", "openai-codex-responses"] as const) {
       });
       await requestRemoteCompaction({
         modelRegistry, model, context, reasoning, reasoningMode: "pi", sessionId,
+        transport: "sse",
         signal: new AbortController().signal, maxRetries: 0,
         turnState: new TurnStateSlot(),
       });
@@ -169,6 +173,7 @@ test("V2 rewrites only the sent body, preserving Pi effort updates in the checkp
     const result = await requestRemoteCompaction({
       modelRegistry: registry, model, context: request.context, providerRequest: request.providerRequest,
       reasoning: "low", sessionId, signal: AbortSignal.timeout(5_000), maxRetries: 1, maxRetryDelayMs: 1,
+      transport: "sse",
       reasoningMode: reasoningEffortUpdates ? "codex" : "pi",
       turnState: new TurnStateSlot(),
     });
@@ -225,11 +230,14 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
     const observedUpdate = { type: "configuration_update", reasoning: { effort: "high" } };
     const currentUpdate = { type: "configuration_update", reasoning: { effort: "low" } };
     const trigger = { type: "compaction_trigger" };
+    // Pi versions differ on whether a replayed call carries its completion status.
+    const wireCall = convertResponsesMessages(model, normalizeContext({ messages: history }), new Set([model.provider]))
+      .find((item) => item.type === "function_call");
+    assert.ok(wireCall);
     const wirePrefix = [
       { role: "developer", content: inputs.systemPrompt },
       { role: "user", content: [{ type: "input_text", text: "Look it up." }] },
-      { type: "function_call", id: path === "matching prefix" ? "fc_observed" : "fc_lookup",
-        call_id: "call_lookup", name: "lookup", arguments: "{}" },
+      { ...wireCall, id: path === "matching prefix" ? "fc_observed" : "fc_lookup" },
     ];
     const wireOutput = { type: "function_call_output", call_id: "call_lookup", output: toolOutput };
     const wireReply = { type: "message", role: "assistant", id: "msg_reply", status: "completed",
@@ -274,6 +282,7 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
       await requestRemoteCompaction({
         modelRegistry: registry, model, context: request.context, providerRequest: request.providerRequest,
         reasoning: "low", reasoningMode: "pi", sessionId, signal: AbortSignal.timeout(5_000), maxRetries: 0,
+        transport: "sse",
         turnState: new TurnStateSlot(),
       });
       assert.ok(isObject(sent) && isObjectArray(sent.input));
@@ -299,7 +308,7 @@ for (const path of ["matching prefix", "no snapshot", "settings mismatch", "serv
   });
 }
 
-test("V2 uses a fresh HTTP request with its feature header after an ordinary WebSocket request", async () => {
+test("native Codex V2 keeps checked HTTP routing after an ordinary WebSocket request", async () => {
   const provider = openaiCodexProvider();
   const model: Model<"openai-codex-responses"> = {
     id: "gpt-fixture", name: "Fixture", api: "openai-codex-responses", provider: provider.id,
@@ -347,6 +356,7 @@ test("V2 uses a fresh HTTP request with its feature header after an ordinary Web
     });
     await requestRemoteCompaction({
       modelRegistry, model, context, reasoning: "high", reasoningMode: "pi", sessionId,
+      transport: "auto",
       signal: AbortSignal.timeout(5_000), maxRetries: 0,
       turnState: new TurnStateSlot(),
     });

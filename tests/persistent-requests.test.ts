@@ -265,7 +265,7 @@ test("a Codex WebSocket gateway gets disabled effort and a local clock through t
   const fixture = await sessionFixture({
     extensions: [ping, codexCompaction], models: (base) => [astraModel(base)],
     settings: { transport: "websocket-cached", compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 128 } },
-    // pi-openai-ws marks its pinned effort before the ordinary payload hook. V2 always uses SSE.
+    // pi-openai-ws marks its pinned effort before the ordinary payload hook. The fixture uses Pi's HTTP adapter for V2.
     serializePayload: codexWebSocketPayload,
     respond(request) {
       if (isCompactionRequest(request)) {

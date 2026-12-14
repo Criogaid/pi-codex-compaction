@@ -1,5 +1,5 @@
 // Own Responses V2 item validation and checkpoint payload transformations.
-import type { Api } from "@earendil-works/pi-ai";
+import type { Api, Transport } from "@earendil-works/pi-ai";
 
 export const CODEX_API = "openai-codex-responses" as const;
 export const REMOTE_COMPACTION_PROTOCOL = "remote-compaction-v2" as const;
@@ -70,9 +70,13 @@ export function validateCompactionItem(
   return { ...structuredClone(value), type: "compaction" };
 }
 
-/** Pi exposes raw Codex events before mapping its response.done alias to a Responses terminal event. */
-export function normalizeCompactionEvent(api: Api, event: unknown): unknown {
-  if (api !== CODEX_API || !isObject(event) || event.type !== "response.done" ||
+/** Codex and Responses sockets expose response.done before Pi maps the terminal event. */
+export function isCompactionDoneAlias(api: Api, transport: Transport, event: JsonObject): boolean {
+  return event.type === "response.done" && (api === CODEX_API || transport !== "sse");
+}
+
+export function normalizeCompactionEvent(api: Api, transport: Transport, event: unknown): unknown {
+  if (!isObject(event) || !isCompactionDoneAlias(api, transport, event) ||
       !isObject(event.response) || event.response.status !== "completed") return event;
   // An unsuccessful alias stays raw: it is not a real response.incomplete for retry classification.
   return { ...event, type: "response.completed" };
@@ -85,7 +89,7 @@ export interface CompactionCollector {
 }
 
 /**
- * V2 uses one SSE response per attempt. As in Codex, count only completed compaction items
+ * V2 consumes one response stream per attempt. As in Codex, count only completed compaction items
  * before the first successful completion; a response.created event does not restart collection.
  */
 export function createCompactionCollector(): CompactionCollector {

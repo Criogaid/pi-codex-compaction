@@ -1,8 +1,8 @@
 // Own bounded V2 retry evidence before Pi adapters reduce errors to message strings.
 import { setTimeout as delay } from "node:timers/promises";
-import type { Api } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Transport } from "@earendil-works/pi-ai";
 import type { SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
-import { CODEX_API, isObject } from "./protocol.ts";
+import { CODEX_API, isCompactionDoneAlias, isObject } from "./protocol.ts";
 
 const DEFAULT_RETRIES = 2;
 const MAX_RETRY_DELAY_MS = 60_000;
@@ -284,10 +284,10 @@ export class CompactionAttempt {
     // OpenAI’s SDK intercepts named errors and truthy data.error before calling Pi’s hook.
     if (this.api !== "openai-responses" || name.startsWith("thread.")) return;
     const event = isObject(value) ? value : undefined;
-    if (name === "error" || event?.error) this.observeFailure(event?.error, event);
+    if (name === "error" || event?.error) this.observeFailure(event?.error, "sse", event);
   }
 
-  private observeFailure(value: unknown, standaloneHeaders?: { headers?: unknown }): Error | undefined {
+  private observeFailure(value: unknown, transport: Transport, standaloneHeaders?: { headers?: unknown }): Error | undefined {
     if (this.terminal || this.blocked) return;
     this.terminal = true;
     if (!isObject(value)) return;
@@ -302,7 +302,9 @@ export class CompactionAttempt {
     )) return;
     const capacity = CAPACITY_CODES.has(code);
     const rateLimited = RATE_LIMIT_CODES.has(code);
-    if (!capacity && (standaloneHeaders || (!rateLimited && code !== "server_error"))) return;
+    const lostContinuation = transport !== "sse" && !this.progress &&
+      (code === "previous_response_not_found" || code === "websocket_connection_limit_reached");
+    if (!lostContinuation && !capacity && (standaloneHeaders || (!rateLimited && code !== "server_error"))) return;
     const clock = sampleRetryClock();
     const retryAt = retryDeadline(headers, clock) ??
       (standaloneHeaders ? retryDeadline(standaloneHeaders.headers, clock)
@@ -311,10 +313,20 @@ export class CompactionAttempt {
     return new Error(message ?? "Remote compaction failed temporarily (" + code + ")");
   }
 
-  observeEvent(value: unknown): Error | undefined {
+  observeProviderError(message: AssistantMessage): void {
+    if (this.terminal || this.blocked || message.stopReason !== "error") return;
+    if (message.diagnostics?.some(({ type }) => type === "provider_transport_failure")) this.failure = TRANSIENT_BACKOFF;
+  }
+
+  observeEvent(value: unknown, transport: Transport): Error | undefined {
     if (!isObject(value) || typeof value.type !== "string") { this.blockRetry(); return; }
-    if (value.type === "error") return this.observeFailure(value.error, value);
-    if (value.type === "response.failed") return this.observeFailure(isObject(value.response) ? value.response.error : undefined);
+    if (value.type === "error") {
+      const error = transport !== "sse" && typeof value.code === "string" ? value : value.error;
+      return this.observeFailure(error, transport, value);
+    }
+    if (value.type === "response.failed") {
+      return this.observeFailure(isObject(value.response) ? value.response.error : undefined, transport);
+    }
     if (value.type === "response.incomplete" && !this.terminal && !this.blocked &&
         isObject(value.response) && isObject(value.response.incomplete_details) &&
         value.response.incomplete_details.reason === "content_filter") {
@@ -323,7 +335,7 @@ export class CompactionAttempt {
       return new Error("Remote compaction failed temporarily (content_filter)");
     }
     if (value.type === "response.completed" || value.type === "response.incomplete" ||
-        value.type === "response.cancelled" || (this.api === CODEX_API && value.type === "response.done")) {
+        value.type === "response.cancelled" || isCompactionDoneAlias(this.api, transport, value)) {
       this.terminal = true;
     }
     if (value.type === "response.created" || value.type === "response.in_progress" ||

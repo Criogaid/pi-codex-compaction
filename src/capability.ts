@@ -15,6 +15,7 @@ export interface ProviderIdentity {
 export interface CapableModel {
   readonly model: Model<Api>;
   readonly identity: ProviderIdentity;
+  readonly transport: "provider" | "sse";
 }
 
 export function normalizeUrl(value: string): string {
@@ -34,39 +35,32 @@ export function deriveEndpoint(baseUrl: string, api: Api): string {
   return `${baseUrl}/codex/responses`;
 }
 
-function configuredEndpoint(value: unknown, model: Model<Api>, baseUrl: string): string | undefined {
-  if (!isObject(value) || value.protocol !== "v2" ||
-      (value.endpoint !== undefined && typeof value.endpoint !== "string")) return undefined;
-  try {
-    const endpoint = typeof value.endpoint === "string"
-      ? normalizeUrl(value.endpoint) : deriveEndpoint(baseUrl, model.api);
-    return new URL(baseUrl).origin === new URL(endpoint).origin ? endpoint : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function capableModel(model: Model<Api> | undefined, effectiveBaseUrl?: string): CapableModel | undefined {
   if (!model) return undefined;
   // Pi preserves extension metadata but its built-in compatibility type does not declare it.
   const compat: unknown = model.compat;
   const configured = isObject(compat) ? compat.remoteCompaction : undefined;
-  if (configured === undefined &&
-      (!RESPONSES_APIS.includes(model.api) || !model.id.toLowerCase().includes("gpt"))) return undefined;
-  let configuredBaseUrl: string;
-  let baseUrl: string;
+  if (configured === undefined) {
+    if (!RESPONSES_APIS.includes(model.api) || !model.id.toLowerCase().includes("gpt")) return undefined;
+  } else if (!isObject(configured) || configured.protocol !== "v2" ||
+      (configured.endpoint !== undefined && typeof configured.endpoint !== "string")) return undefined;
   try {
-    configuredBaseUrl = normalizeUrl(model.baseUrl);
-    baseUrl = effectiveBaseUrl === undefined ? configuredBaseUrl : normalizeUrl(effectiveBaseUrl);
+    const configuredBaseUrl = normalizeUrl(model.baseUrl);
+    const baseUrl = effectiveBaseUrl === undefined ? configuredBaseUrl : normalizeUrl(effectiveBaseUrl);
+    const override = configured?.endpoint;
+    const endpoint = typeof override === "string" ? normalizeUrl(override) : deriveEndpoint(baseUrl, model.api);
+    if (override !== undefined && new URL(baseUrl).origin !== new URL(endpoint).origin) return undefined;
+    return {
+      model,
+      identity: { provider: model.provider, api: model.api, modelId: model.id, baseUrl, endpoint },
+      // Explicit routes need the checked HTTP fetch. Pi's Codex socket pool keys on
+      // session and account alone, and can resend despite a zero retry budget.
+      transport: model.api === "openai-responses" && override === undefined ? "provider" : "sse",
+    };
   } catch {
+    // An invalid URL makes the model ineligible for V2 and opaque replay.
     return undefined;
   }
-  const endpoint = configured === undefined
-    ? deriveEndpoint(baseUrl, model.api) : configuredEndpoint(configured, model, baseUrl);
-  return endpoint ? {
-    model,
-    identity: { provider: model.provider, api: model.api, modelId: model.id, baseUrl, endpoint },
-  } : undefined;
 }
 
 /** Compare provider and API before authentication resolves the endpoint. */

@@ -6,6 +6,7 @@ import {
   buildSessionProjection,
   convertToLlm,
   getAgentDir,
+  SettingsManager,
   type ExtensionAPI,
   type ExtensionContext,
   type SessionBeforeCompactEvent,
@@ -43,7 +44,7 @@ import { applyRequestReasoning, type ReasoningMode } from "./effort-updates.ts";
 import { hideClockTools } from "./persistent-clock.ts";
 import { registerPersistentCommand } from "./persistent-session.ts";
 import { hasCheckpointMarker, type JsonObject, REMOTE_COMPACTION_PROTOCOL, rewriteCheckpointMarker, withoutInputImages } from "./protocol.ts";
-import { requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.ts";
+import { applyCompactionHeaders, requestRemoteCompaction, RemoteCompactionTransientError } from "./remote.ts";
 import { compactionRetryLimit } from "./remote-retry.ts";
 import { requestFallbackCompaction, type FallbackCompactionRequest } from "./fallback.ts";
 import {
@@ -51,6 +52,7 @@ import {
   DEFAULT_REASONING_EFFORT_UPDATES_ENABLED,
   loadCompactionSettings,
   type CompactionConfiguration,
+  type CompactionSwitches,
 } from "./fallback-settings.ts";
 import { registerCompactionCommand } from "./fallback-command.ts";
 import { compactionRequest, RequestSnapshotTracker, type ProviderRequestInputs, type RequestSnapshots } from "./request-snapshot.ts";
@@ -407,6 +409,9 @@ async function compactRemotely(
       blockImages: settings.images?.blockImages ?? false,
       tools: () => activeTools(pi),
     });
+    const connection = SettingsManager.inMemory({
+      transport: settings.transport, websocketConnectTimeoutMs: settings.websocketConnectTimeoutMs,
+    });
     const response = await requestRemoteCompaction({
       modelRegistry: ctx.modelRegistry,
       model: supported.model,
@@ -416,6 +421,8 @@ async function compactRemotely(
       turnState,
       reasoning,
       sessionId,
+      transport: connection.getTransport(),
+      websocketConnectTimeoutMs: connection.getWebSocketConnectTimeoutMs(),
       thinkingBudgets: settings.thinkingBudgets,
       blockImages: settings.images?.blockImages ?? false,
       reasoningMode: run.reasoningMode,
@@ -472,17 +479,18 @@ async function compactRemotely(
 
 export default function codexCompaction(pi: ExtensionAPI): void {
   const compactionSettingsPath = resolve(getAgentDir(), COMPACTION_SETTINGS_RELATIVE_PATH);
-  let reasoningEffortUpdates: Promise<boolean> | undefined;
-  const readReasoningEffortUpdates = async (ctx: ExtensionContext): Promise<boolean> => {
+  let switches: Promise<CompactionSwitches> | undefined;
+  const readSwitches = async (ctx: ExtensionContext): Promise<CompactionSwitches> => {
     try {
-      return (await loadCompactionSettings(compactionSettingsPath)).configuration.reasoningEffortUpdatesEnabled;
+      return (await loadCompactionSettings(compactionSettingsPath)).configuration;
     } catch (error) {
       if (ctx.hasUI) ctx.ui.notify(`Could not read compaction settings; Codex reasoning effort updates are Off. ${errorMessage(error)}`, "warning");
-      return DEFAULT_REASONING_EFFORT_UPDATES_ENABLED;
+      return { remoteCompactionEnabled: false, reasoningEffortUpdatesEnabled: DEFAULT_REASONING_EFFORT_UPDATES_ENABLED };
     }
   };
   // Publish reads before awaiting them so a later menu save cannot be overwritten by an older read.
-  registerCompactionCommand(pi, compactionSettingsPath, (enabled) => { reasoningEffortUpdates = Promise.resolve(enabled); });
+  const currentSwitches = (ctx: ExtensionContext) => switches ??= readSwitches(ctx);
+  registerCompactionCommand(pi, compactionSettingsPath, (saved) => { switches = Promise.resolve(saved); });
   const persistent = registerPersistentCommand(pi);
   const warnings = new Set<string>();
   const snapshots = new RequestSnapshotTracker();
@@ -511,7 +519,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     snapshots.reset();
     turnState.reset();
     persistent.reset();
-    await (reasoningEffortUpdates = readReasoningEffortUpdates(ctx));
+    await (switches = readSwitches(ctx));
   });
 
   pi.on("session_before_compact", async (event, ctx) => {
@@ -530,7 +538,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
       const compactionTurnState = turnState.compactionSlot(sessionId, supported);
       const timedRequest = persistent.forRequest(ctx)?.compactionRequest();
       if (!owned()) return { cancel: true };
-      const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
+      const active = currentSwitches(ctx);
       let configuration: CompactionConfiguration;
       try {
         configuration = (await loadCompactionSettings(compactionSettingsPath)).configuration;
@@ -540,7 +548,7 @@ export default function codexCompaction(pi: ExtensionAPI): void {
         }
         return { cancel: true };
       }
-      const reasoningMode = timedRequest ?? (await effort ? "codex" : "pi");
+      const reasoningMode = timedRequest ?? ((await active).reasoningEffortUpdatesEnabled ? "codex" : "pi");
       if (!owned()) return { cancel: true };
 
       const run = createCompactionRun(pi, event, ctx, configuration, {
@@ -585,8 +593,18 @@ export default function codexCompaction(pi: ExtensionAPI): void {
     turnState.ensureTurn(ctx.sessionManager.getSessionId(), capableModel(ctx.model));
   });
 
-  pi.on("before_provider_headers", (event, ctx) => {
-    turnState.applyToHeaders(ctx.sessionManager.getSessionId(), capableModel(ctx.model), pi.getSettings().transport, event.headers);
+  pi.on("before_provider_headers", async (event, ctx) => {
+    const target = capableModel(ctx.model);
+    const { transport } = pi.getSettings();
+    // Pi's built-in Responses adapter ignores transport and always uses HTTP.
+    // Only an extension-supplied stream can open a socket for this API.
+    if (target?.transport === "provider" && transport !== "sse") {
+      const { provider, api } = target.model;
+      const registered = ctx.modelRegistry.getRegisteredProviderConfig(provider);
+      const custom = (registered?.api === api && registered.streamSimple) || ctx.modelRegistry.getRegisteredNativeProvider(provider);
+      if (custom && (await currentSwitches(ctx)).remoteCompactionEnabled) applyCompactionHeaders(event.headers, target.model.headers);
+    }
+    turnState.applyToHeaders(ctx.sessionManager.getSessionId(), target, transport, event.headers);
   });
 
   pi.on("after_provider_response", (event) => {
@@ -640,12 +658,12 @@ export default function codexCompaction(pi: ExtensionAPI): void {
   pi.on("before_provider_request", async (event, ctx) => {
     let replay: "applied" | "skipped" | "failed" = "failed";
     try {
-      const effort = reasoningEffortUpdates ??= readReasoningEffortUpdates(ctx);
+      const active = currentSwitches(ctx);
       const timedRequest = persistent.current?.request(event.payload);
       const payload = await replayCheckpoint(event.payload, ctx, pi.getSettings().images?.blockImages ?? false);
       replay = payload === undefined ? "skipped" : "applied";
       // Apply the same reasoning policy to the expanded chat and V2 histories.
-      const mode = timedRequest ?? (await effort ? "codex" : "pi");
+      const mode = timedRequest ?? ((await active).reasoningEffortUpdatesEnabled ? "codex" : "pi");
       const rewritten = applyRequestReasoning(payload ?? event.payload, ctx.model?.api, mode);
       return rewritten === event.payload ? undefined : rewritten;
     } finally {

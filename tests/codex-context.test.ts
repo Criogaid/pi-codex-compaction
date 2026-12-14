@@ -12,6 +12,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { capableModel } from "../src/capability.js";
 import { isolateAgentConfig } from "./helpers.js";
 
 const mockFlag = "--experimental-test-module-mocks";
@@ -143,8 +144,8 @@ if (!process.execArgv.includes(mockFlag)) {
       fingerprint.mock.resetCalls();
       tracker.recordContext("session", undefined, () => assert.fail("unsupported context must not read canonical"));
       assert.equal(fingerprint.mock.callCount(), 0);
-      const target = { model: supported, identity: { provider: supported.provider, api: supported.api,
-        modelId: supported.id, baseUrl: supported.baseUrl, endpoint: `${supported.baseUrl}/responses` } };
+      const target = capableModel(supported);
+      assert.ok(target);
       tracker.recordContext("session", target, () => canonical);
       tracker.recordProjectedRequest("session", target, () => canonical, () => undefined, canonical, false);
       fingerprint.mock.resetCalls();

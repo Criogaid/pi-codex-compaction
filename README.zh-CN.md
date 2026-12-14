@@ -41,7 +41,7 @@ pi install npm:@criogaid/pi-codex-compaction
 | `Codex reasoning effort updates` | Off | 在普通对话和 V2 请求的历史中记录思考等级变化。 |
 | `Summary model` | Chat model | 单独选择生成文字摘要的模型和思考等级。 |
 
-菜单将设置保存到 `~/.pi/agent/extensions/pi-codex-compaction/config.json`。手动编辑时使用 Pi 中的服务商和模型 ID。省略 `summaryModel` 即使用当前对话模型。
+菜单将设置保存到 `~/.pi/agent/extensions/pi-codex-compaction/config.json`。手动编辑时使用 Pi 中的服务商和模型 ID，保存后执行 `/reload` 刷新对话设置。省略 `summaryModel` 即使用当前对话模型。
 
 ```json
 {
@@ -86,7 +86,8 @@ pi install npm:@criogaid/pi-codex-compaction
 ## 使用限制
 
 - 加密检查点只能在相同的服务商、API 和请求地址下重放。关闭 V2 后，已有检查点仍可使用，下一次文字压缩会丢弃其中的加密历史。
-- 即使对话使用 WebSocket，V2 也通过 HTTP 流式传输（SSE）发起。如果其他扩展隐藏工具后，Pi 返回的工具信息没有变化，V2 仍可能复用原来的声明。
+- 使用 `openai-responses` 默认端点时，V2 跟随 Pi 的传输设置。选择 `auto` 或 `websocket-cached` 时，支持增量续接的服务商可只发送新增内容。自定义压缩端点和 `openai-codex-responses` 使用 SSE。
+- 如果其他扩展隐藏工具后，Pi 返回的工具信息没有变化，V2 仍可能复用原来的声明。
 - `/compact` 后附加的要求只对文字摘要生效。
 - 开启思考等级更新前，请先停用独立的 `@criogaid/pi-codex-reasoning-effort` 扩展。
 

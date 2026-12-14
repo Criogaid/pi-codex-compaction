@@ -51,6 +51,22 @@ test("the first ordinary request reads the effort switch without session_start",
   assert.deepEqual(fixture.errors, []);
 });
 
+test("the V2 menu switch updates handshake negotiation before the next chat", async (t) => {
+  const fixture = await sessionFixture({ extensions: [codexCompaction], settings: { transport: "auto" } });
+  t.after(() => fixture.close());
+  await fixture.session.bindExtensions({ mode: "rpc", uiContext: {
+    ...fixture.session.extensionRunner.getUIContext(),
+    async select(_title, options) { return options.find((option) => option.startsWith("Remote Compaction V2:")); },
+  } });
+  await fixture.session.prompt("Start");
+  await fixture.session.prompt("/codex-compaction");
+  await fixture.session.prompt("Without V2");
+  await fixture.session.prompt("/codex-compaction");
+  await fixture.session.prompt("With V2");
+  assert.deepEqual(fixture.requests.map(({ headers }) => headers.has("x-codex-beta-features")), [true, false, true]);
+  assert.deepEqual(fixture.errors, []);
+});
+
 test("an in-flight compaction keeps its effort switch and cannot overwrite a menu save", { timeout: 20_000 }, async (t) => {
   await writeEffortSwitch(true);
   const fixture = await startFixture(t);

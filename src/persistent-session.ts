@@ -178,8 +178,8 @@ class PersistentSession {
 
   request(payload: unknown): PersistentRequest | undefined {
     if (!this.requesting) return;
-    // pi-openai-ws marks the pinned baseline before onPayload. V2 uses SSE and
-    // has no such marker, so keep the protocol selected by the chat request.
+    // pi-openai-ws marks the pinned baseline before onPayload. Compaction
+    // replays the selected protocol without starting another sample.
     if (this.route.protocol === "codex" && !hasCodexWebSocketBaseline(payload)) return;
     if (this.route.protocol === "detect") {
       if (hasCodexWebSocketBaseline(payload)) this.route.protocol = "codex";

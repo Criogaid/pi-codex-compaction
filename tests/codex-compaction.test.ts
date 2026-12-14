@@ -1020,7 +1020,57 @@ for (const blockImages of [true, false]) {
   });
 }
 
-test("preserves Pi reasoning and retry delay while V2 owns retries and uses SSE", async () => {
+test("automatic transport leaves the built-in HTTP chat headers alone", async () => {
+  const mock = mockPi("high", {});
+  codexCompaction(mock.pi);
+  const provider = openaiProvider();
+  const registry = await testRegistry(provider);
+  registry.unregisterProvider(provider.id);
+  const target = provider.getModels().find((entry) => entry.api === "openai-responses" && entry.id.includes("gpt"));
+  assert.ok(target);
+  const current = await context({ modelRegistry: registry, model: target });
+  const headers = { "x-existing": "keep" };
+  await mock.events.get("before_provider_headers")?.[0]?.({ type: "before_provider_headers", headers }, current.ctx);
+  assert.deepEqual(headers, { "x-existing": "keep" });
+});
+
+test("disabling V2 skips handshake negotiation for registered transports", async () => {
+  await writeFile(fallbackSettingsPath, JSON.stringify({ version: 2, remoteCompaction: { enabled: false } }));
+  const mock = mockPi("high", { transport: "websocket-cached" });
+  codexCompaction(mock.pi);
+  const current = await context({ model: { ...model, compat: undefined } });
+  const headers = { "x-existing": "keep" };
+  await mock.events.get("before_provider_headers")?.[0]?.({ type: "before_provider_headers", headers }, current.ctx);
+  assert.deepEqual(headers, { "x-existing": "keep" });
+});
+
+for (const transport of [undefined, "auto", "websocket-cached", "websocket", "sse"] as const) {
+  test(`V2 and chat share Responses handshake headers with Pi transport ${transport ?? "default"}`, async () => {
+    const settings = { transport, websocketConnectTimeoutMs: 5432 };
+    const mock = mockPi("high", settings);
+    codexCompaction(mock.pi);
+    const options: SimpleStreamOptions[] = [];
+    const provider = fakeProvider((call) => { assert.ok(call); options.push(call); });
+    const headers = { "X-Codex-Beta-Features": "existing", "X-Codex-Exclude": "tools" };
+    const modelRegistry = await testRegistry(provider, async () => ({ auth: { apiKey: "fixture-key", headers } }));
+    const current = await context({ modelRegistry, model: { ...model, compat: undefined } });
+    const chat = { ...headers };
+    await mock.events.get("before_provider_headers")?.[0]?.({ type: "before_provider_headers", headers: chat }, current.ctx);
+    await mock.events.get("session_before_compact")?.[0]?.(compactEvent(), current.ctx);
+    assert.equal(options.length, 1);
+    const [call] = options;
+    assert.equal(call.transport, transport ?? "auto");
+    assert.equal(call.websocketConnectTimeoutMs, transport === "sse" ? undefined : 5432);
+    assert.equal(call.maxRetries, 0);
+    assert.equal(call.sessionId, current.ctx.sessionManager.getSessionId());
+    assert.equal(call.headers?.["x-codex-beta-features"], "existing,remote_compaction_v2");
+    assert.equal(call.headers?.["X-Codex-Exclude"], "tools");
+    assert.ok(call.headers?.["x-codex-exclude-stream-fields"]);
+    assert.deepEqual(chat, transport === "sse" ? headers : call.headers);
+  });
+}
+
+test("explicit compaction endpoints keep checked HTTP routing and Pi retry settings", async () => {
   const settings: TestSettings = { transport: "websocket", thinkingBudgets: { minimal: 16, low: 32, medium: 64, high: 128 },
     retry: { maxRetries: 17, provider: { maxRetries: 9, maxRetryDelayMs: 321 } }, websocketConnectTimeoutMs: 0 };
   const observed: SimpleStreamOptions[] = [];

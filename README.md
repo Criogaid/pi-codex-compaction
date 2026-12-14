@@ -41,7 +41,7 @@ Open `/codex-compaction` to change these settings.
 | `Codex reasoning effort updates` | Off | Send changes in reasoning effort as history items for chat and V2. |
 | `Summary model` | Chat model | Choose a model and thinking level for text summaries only. |
 
-The menu saves to `~/.pi/agent/extensions/pi-codex-compaction/config.json`. To edit it directly, use the provider and model IDs from Pi. Omit `summaryModel` to use the chat model.
+The menu saves to `~/.pi/agent/extensions/pi-codex-compaction/config.json`. For manual edits, use Pi's provider and model IDs and run `/reload` to refresh chat settings. Omit `summaryModel` to use the chat model.
 
 ```json
 {
@@ -86,7 +86,8 @@ For a custom route, set `remoteCompaction.endpoint` to a URL on the same origin 
 ## Limits
 
 - Encrypted checkpoints require the same provider, API and endpoint. Turning V2 off keeps the checkpoint until the next text compaction, which drops its encrypted history.
-- V2 uses HTTP streaming (SSE) even when chat uses WebSocket. If another extension hides a tool without changing the tool list Pi reports, V2 may reuse its earlier declaration.
+- On the default `openai-responses` endpoint, V2 follows Pi's transport setting. With `auto` or `websocket-cached`, a compatible provider can send only new input. Custom compaction endpoints and `openai-codex-responses` use SSE.
+- If another extension hides a tool without changing the tool list Pi reports, V2 may reuse its earlier declaration.
 - Custom instructions after `/compact` apply only to text summaries.
 - Disable the standalone `@criogaid/pi-codex-reasoning-effort` extension before enabling effort updates.
 

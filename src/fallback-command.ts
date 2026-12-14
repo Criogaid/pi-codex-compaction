@@ -2,7 +2,7 @@
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { getSelectListTheme, getSettingsListTheme, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Container, fuzzyFilter, Input, SelectList, type SettingItem, SettingsList, Text } from "@earendil-works/pi-tui";
-import { type CompactionConfiguration, loadCompactionSettings, type SummaryModel } from "./fallback-settings.ts";
+import { type CompactionConfiguration, type CompactionSwitches, loadCompactionSettings, type SummaryModel } from "./fallback-settings.ts";
 
 const COMMAND_NAME = "codex-compaction";
 const REMOTE_LABEL = "Remote Compaction V2";
@@ -168,7 +168,7 @@ async function chooseSummaryModel(ctx: ExtensionCommandContext): Promise<{ reado
 async function configureCompaction(
   path: string,
   ctx: ExtensionCommandContext,
-  onReasoningEffortUpdatesSaved: (enabled: boolean) => void,
+  onSaved: (switches: CompactionSwitches) => void,
 ): Promise<void> {
   if (!ctx.hasUI) {
     ctx.ui.notify(`/${COMMAND_NAME} requires interactive or RPC mode; edit ${path} directly.`, "warning");
@@ -185,15 +185,13 @@ async function configureCompaction(
     if (action === "model") {
       const choice = await chooseSummaryModel(ctx);
       if (choice !== undefined) {
-        await settings.save({ summaryModel: choice.value });
-        onReasoningEffortUpdatesSaved(configuration.reasoningEffortUpdatesEnabled);
+        onSaved(await settings.save({ summaryModel: choice.value }));
         ctx.ui.notify(describeSummaryModel(choice.value), "info");
       }
     } else {
       const { field, on, off } = SWITCHES[action];
       const enabled = !configuration[field];
-      await settings.save({ [field]: enabled });
-      onReasoningEffortUpdatesSaved(action === "effort" ? enabled : configuration.reasoningEffortUpdatesEnabled);
+      onSaved(await settings.save({ [field]: enabled }));
       ctx.ui.notify(enabled ? on : off, "info");
     }
     // TUI keeps the same row selected so repeated Enter presses toggle in place.
@@ -204,14 +202,14 @@ async function configureCompaction(
 export function registerCompactionCommand(
   pi: ExtensionAPI,
   path: string,
-  onReasoningEffortUpdatesSaved: (enabled: boolean) => void,
+  onSaved: (switches: CompactionSwitches) => void,
 ): void {
   pi.registerCommand(COMMAND_NAME, {
     description: "Configure V2, reasoning effort updates, and summary model settings",
     handler: async (args, ctx) => {
       try {
         if (args.trim()) throw new Error(`Usage: /${COMMAND_NAME}`);
-        await configureCompaction(path, ctx, onReasoningEffortUpdatesSaved);
+        await configureCompaction(path, ctx, onSaved);
       } catch (error) {
         ctx.ui.notify(error instanceof Error ? error.message : "Could not configure compaction settings", "error");
       }
