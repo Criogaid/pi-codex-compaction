@@ -15,6 +15,7 @@ import { parseCheckpointDetails } from "../src/checkpoint.js";
 import { COMPACTION_SETTINGS_RELATIVE_PATH } from "../src/fallback-settings.js";
 import codexCompaction from "../src/index.js";
 import { RemoteCompactionTransientError, requestRemoteCompaction, type RemoteCompactionRequest } from "../src/remote.js";
+import { compactionRetryLimit } from "../src/remote-retry.js";
 import { TurnStateSlot } from "../src/turn-state.js";
 import { CodexCompactionProtocolError, isObject, type JsonObject } from "../src/protocol.js";
 import { isolateAgentConfig, mockFetch, sessionFixture, testRegistry } from "./helpers.js";
@@ -145,14 +146,17 @@ for (const [reason, willRetry, configured, expectedAttempts] of [
   ["manual", false, undefined, 3],
   ["manual", false, Number.MAX_SAFE_INTEGER + 1, 3],
   ["manual", false, 0, 1],
+  ["manual", false, -3, 1],
+  ["manual", false, 3.9, 4],
   ["manual", false, 4, 5],
   ["threshold", false, 1, 2],
   ["threshold", false, 4, 3],
   ["overflow", false, 4, 3],
   ["overflow", true, 4, 5],
+  ["overflow", true, Number.MAX_SAFE_INTEGER + 1, 3],
 ] as const) {
   test(`V2 attempt budget for ${reason} (willRetry=${willRetry}, provider retries=${configured})`, async (t) => {
-    const starts: [string, boolean][] = [];
+    const starts: [string, boolean, number][] = [];
     const attempts: JsonObject[] = [];
     let ordinary = 0;
     const fixture = await sessionFixture({
@@ -162,13 +166,16 @@ for (const [reason, willRetry, configured, expectedAttempts] of [
         retry: { enabled: false, provider: { maxRetries: configured } },
       },
       extensions: [(pi) => {
-        pi.on("session_before_compact", (event) => { starts.push([event.reason, event.willRetry]); });
+        pi.on("session_before_compact", (event) => {
+          starts.push([event.reason, event.willRetry, compactionRetryLimit(event, configured)]);
+        });
       }, codexCompaction],
       ordinaryInputTokens: () => ordinary === 3 && reason !== "manual" ? (reason === "threshold" ? 31_500 : 32_001) : undefined,
       respond({ payload }) {
         if (hasTrigger(payload)) {
           attempts.push(payload);
-          return httpError(503);
+          // Stop a regressed unbounded budget at the first unexpected request.
+          return attempts.length > expectedAttempts ? httpError(400, "1", "invalid_request_error") : httpError(503);
         }
         if (++ordinary === 3 && willRetry) {
           return Response.json({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model" } }, { status: 400 });
@@ -178,7 +185,7 @@ for (const [reason, willRetry, configured, expectedAttempts] of [
     t.after(() => fixture.close());
     for (let turn = 1; turn <= 3; turn++) await fixture.session.prompt(`Task ${turn}. ${"Keep these constraints. ".repeat(80)}`);
     if (reason === "manual") await fixture.session.compact();
-    assert.deepEqual(starts, [[reason, willRetry]]);
+    assert.deepEqual(starts, [[reason, willRetry, expectedAttempts - 1]]);
     assert.equal(attempts.length, expectedAttempts);
     for (const retry of attempts.slice(1)) assert.deepEqual(retry, attempts[0]);
     assert.deepEqual(fixture.errors, []);
