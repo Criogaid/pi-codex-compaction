@@ -133,11 +133,12 @@ test("preparing V2 preserves tool declarations and loading history before the tr
     { type: "custom_tool_call_output", call_id: "custom", output: "custom result" },
     item,
   ];
-  const payload = { model: "gpt", input: history, tools: [schema], tool_choice: { type: "function", name: "internal_read" },
-    reasoning: { effort: "high" }, prompt_cache_key: "same-session", max_output_tokens: 20_000 };
+  const expected = { model: "gpt", input: history, tools: [schema], tool_choice: { type: "function", name: "internal_read" },
+    reasoning: { effort: "high" }, prompt_cache_key: "same-session" };
+  const payload = { ...expected, max_output_tokens: 100_000 };
   const saved = structuredClone(payload);
   const prepared = prepareRemoteCompactionPayload(payload, undefined, (history) => history);
-  assert.deepEqual(prepared, { ...payload, input: [...history, { type: "compaction_trigger" }] });
+  assert.deepEqual(prepared, { ...expected, input: [...history, { type: "compaction_trigger" }] });
   assert.deepEqual(payload, saved);
 });
 

@@ -198,17 +198,12 @@ export function rewriteCheckpointMarker(payload: unknown, marker: string, replac
   return replayCheckpoint(payload, input, marker, replacementHistory);
 }
 
-const MIN_COMPACTION_OUTPUT_TOKENS = 20_000;
-
 function appendCompactionTrigger(payload: CompactionPayload): CompactionPayload {
   if (payload.input.some((item) => item.type === "compaction_trigger")) {
     throw new CodexCompactionProtocolError("Provider payload already contains a compaction trigger");
   }
-  const body: CompactionPayload = { ...payload, input: [...payload.input, { type: "compaction_trigger" }] };
-  if (typeof body.max_output_tokens === "number" && body.max_output_tokens < MIN_COMPACTION_OUTPUT_TOKENS) {
-    delete body.max_output_tokens;
-  }
-  return body;
+  const { max_output_tokens: _limit, ...body } = payload;
+  return { ...body, input: [...payload.input, { type: "compaction_trigger" }] };
 }
 
 /** Replay the checkpoint, let the caller adapt the history, then append the V2 trigger. */
